@@ -394,7 +394,31 @@ tabs.forEach(b=>b.addEventListener('click',()=>setCustomer(b.dataset.tab)));
 panelCountField.addEventListener('input',updateOneTimeEstimate);
 frequencyField.addEventListener('change',updateOneTimeEstimate);
 document.querySelectorAll('[data-customer]').forEach(a=>a.addEventListener('click',()=>setCustomer(a.dataset.customer)));
-form.addEventListener('submit',async e=>{e.preventDefault();const button=document.getElementById('sendQuote');button.disabled=true;button.textContent='Sending request…';message.className='form-message';message.style.display='none';const data=Object.fromEntries(new FormData(form).entries());try{const r=await fetch('/api/quote-requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const j=await r.json();if(!r.ok)throw new Error(j.error||'We could not submit your request. Please try again.');message.className='form-message';message.textContent=`Thank you, ${data.name}. Your request #${j.request_id} has been received. KlearWatt will contact you to discuss the quotation.`;message.style.display='block';form.reset();setCustomer('residential');}catch(err){message.className='form-message error';message.textContent=err.message+' You can also contact us on WhatsApp: 09037885738.';message.style.display='block';}finally{button.disabled=false;button.textContent='Submit quotation request';}});
+form.addEventListener('submit',async e=>{
+ e.preventDefault();
+ const button=document.getElementById('sendQuote');
+ button.disabled=true;button.textContent='Sending request…';
+ message.className='form-message';message.style.display='none';message.replaceChildren();
+ const data=Object.fromEntries(new FormData(form).entries());
+ try{
+  const r=await fetch('/api/quote-requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+  const j=await r.json();
+  if(!r.ok)throw new Error(j.error||'We could not submit your request. Please try again.');
+  const intro=document.createElement('p');
+  intro.textContent='Thank you, '+data.name+'. Your quotation request #'+j.request_id+' has been received.';
+  const link=document.createElement('a');link.className='btn small';link.href=j.tracking_url;link.target='_blank';link.rel='noopener';link.textContent='View quotation status';
+  const copy=document.createElement('button');copy.type='button';copy.className='btn small';copy.textContent='Copy private link';
+  copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(j.tracking_url);copy.textContent='Link copied';}catch{window.prompt('Copy your private quotation tracking link:',j.tracking_url);}});
+  const share=document.createElement('a');share.className='btn small';share.href='https://wa.me/?text='+encodeURIComponent('My KlearWatt quotation tracking link: '+j.tracking_url);share.target='_blank';share.rel='noopener';share.textContent='Share on WhatsApp';
+  const safety=document.createElement('p');safety.className='form-note';safety.textContent='Save this private link. Anyone with the link can view this request status, so do not share it publicly.';
+  message.replaceChildren(intro,link,copy,share,safety);
+  message.className='form-message';message.style.display='block';
+  form.reset();setCustomer('residential');
+ }catch(err){
+  message.className='form-message error';message.textContent=err.message+' You can also contact us on WhatsApp: 09037885738.';
+  message.style.display='block';
+ }finally{button.disabled=false;button.textContent='Submit quotation request';}
+});
 setCustomer('residential');
 </script>
 </body></html>
