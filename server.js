@@ -20,6 +20,12 @@ CREATE TABLE IF NOT EXISTS payments(id INTEGER PRIMARY KEY, reference TEXT UNIQU
 CREATE TABLE IF NOT EXISTS webhook_events(key TEXT PRIMARY KEY, type TEXT, received_at TEXT);
 CREATE TABLE IF NOT EXISTS quote_requests(id INTEGER PRIMARY KEY, customer_type TEXT NOT NULL, name TEXT NOT NULL, phone TEXT NOT NULL, email TEXT, organisation TEXT, site_type TEXT, panel_count INTEGER, mounting TEXT, access TEXT, address TEXT NOT NULL, frequency TEXT, preferred_date TEXT, notes TEXT, status TEXT NOT NULL DEFAULT 'new', quote_kobo INTEGER, created_at TEXT NOT NULL, updated_at TEXT);
 CREATE TABLE IF NOT EXISTS job_photos(id INTEGER PRIMARY KEY, booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE, phase TEXT NOT NULL CHECK(phase IN ('before','after')), mime TEXT NOT NULL CHECK(mime IN ('image/jpeg','image/png','image/webp')), data BLOB NOT NULL, uploaded_at TEXT NOT NULL);`);
+// Add fields for private quotation tracking without disturbing existing customer requests.
+const quoteColumns = db.prepare('PRAGMA table_info(quote_requests)').all();
+if (!quoteColumns.some(c => c.name === 'token_hash')) db.exec('ALTER TABLE quote_requests ADD COLUMN token_hash TEXT');
+if (!quoteColumns.some(c => c.name === 'quote_message')) db.exec('ALTER TABLE quote_requests ADD COLUMN quote_message TEXT');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS quote_requests_token_hash_idx ON quote_requests(token_hash) WHERE token_hash IS NOT NULL');
+
 // Prices are NOT invented: they start empty and are set by the admin.
 for (const [n, k, f] of [['Every two weeks', 'subscription', 'biweekly'], ['Weekly', 'subscription', 'weekly'], ['One-time cleaning', 'one_time', 'once']])
   db.prepare('INSERT OR IGNORE INTO packages(name,kind,frequency) VALUES(?,?,?)').run(n, k, f);
@@ -30,6 +36,7 @@ const tx = f => { db.exec('BEGIN IMMEDIATE'); try { const r = f(); db.exec('COMM
 const hash = p => { const s = crypto.randomBytes(16); return s.toString('hex') + ':' + crypto.scryptSync(p, s, 64).toString('hex'); };
 const check = (p, h) => { const [s, k] = h.split(':'); const a = crypto.scryptSync(p, Buffer.from(s, 'hex'), 64), b = Buffer.from(k, 'hex'); return a.length === b.length && crypto.timingSafeEqual(a, b); };
 const sign = v => crypto.createHmac('sha256', SECRET).update(v).digest('hex');
+const quoteTokenHash = token => crypto.createHash('sha256').update(token).digest('hex');
 const sameStr = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const mkCookie = uid => { const v = uid + '.' + (Date.now() + 7 * 864e5); return `kw=${v}.${sign(v)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800${APP_URL.startsWith('https') ? '; Secure' : ''}`; };
 const clearCookie = 'kw=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0';
@@ -177,12 +184,24 @@ route('POST', '/api/quote-requests', null, c => {
   const type = ['residential', 'commercial'].includes(d.customer_type) ? d.customer_type : null;
   const name = str(d.name, 80), phone = str(d.phone, 30), address = str(d.address, 240);
   if (!type || !name || !phone || !address) throw new HttpError(400, 'Choose residential or commercial and provide your name, phone and site address.');
-  if (d.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(str(d.email, 120))) throw new HttpError(400, 'Enter a valid email address or leave it blank.');
+  if (d.email && !/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(str(d.email, 120))) throw new HttpError(400, 'Enter a valid email address or leave it blank.');
   const count = d.panel_count === '' || d.panel_count == null ? null : Number(d.panel_count);
   if (count != null && (!Number.isInteger(count) || count < 1 || count > 10000000)) throw new HttpError(400, 'Enter a valid panel count.');
-  const id = db.prepare(`INSERT INTO quote_requests(customer_type,name,phone,email,organisation,site_type,panel_count,mounting,access,address,frequency,preferred_date,notes,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .run(type, name, phone, str(d.email, 120).toLowerCase(), str(d.organisation, 120), str(d.site_type, 100), count, str(d.mounting, 60), str(d.access, 60), address, str(d.frequency, 60), str(d.preferred_date, 20), str(d.notes, 1000), now(), now()).lastInsertRowid;
-  return { ok: true, request_id: id, message: 'Your quotation request has been received. KlearWatt will contact you to discuss the details.' };
+  const token = crypto.randomBytes(32).toString('base64url');
+  const id = db.prepare(`INSERT INTO quote_requests(customer_type,name,phone,email,organisation,site_type,panel_count,mounting,access,address,frequency,preferred_date,notes,created_at,updated_at,token_hash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .run(type, name, phone, str(d.email, 120).toLowerCase(), str(d.organisation, 120), str(d.site_type, 100), count, str(d.mounting, 60), str(d.access, 60), address, str(d.frequency, 60), str(d.preferred_date, 20), str(d.notes, 1000), now(), now(), quoteTokenHash(token)).lastInsertRowid;
+  return { ok: true, request_id: id, tracking_url: APP_URL + '/track-quote.html?t=' + token, message: 'Your quotation request has been received. Save your private tracking link to check its progress.' };
+});
+
+// A high-entropy private link lets a customer check their own quotation without creating an account.
+// Only the token hash is stored. The response deliberately excludes contact details, full address and internal notes.
+route('GET', '/api/quote-tracking/:token', null, c => {
+  limit(c.req);
+  const token = str(c.m[1], 64);
+  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw new HttpError(404, 'Quotation tracking link not found.');
+  const q = db.prepare('SELECT id,customer_type,site_type,panel_count,frequency,status,quote_kobo,quote_message,created_at,updated_at FROM quote_requests WHERE token_hash=?').get(quoteTokenHash(token));
+  if (!q) throw new HttpError(404, 'Quotation tracking link not found.');
+  return q;
 });
 
 route('POST', '/api/bookings', 'user', c => {
@@ -286,7 +305,7 @@ route('POST', '/api/admin/packages/:id/sync-plan', 'admin', async c => { // crea
   return db.prepare('SELECT * FROM packages WHERE id=?').get(p.id);
 });
 route('GET', '/api/admin/bookings', 'admin', () => db.prepare(BK.replace('SELECT b.*,', 'SELECT u.name cname,u.phone cphone,u.email cemail,b.*,').replace('JOIN packages p', 'JOIN users u ON u.id=b.user_id JOIN packages p') + ' ORDER BY b.id DESC LIMIT 500').all().map(b => ({ ...shapeBooking(b), customer: b.cname, phone: b.cphone, email: b.cemail, quote_kobo: b.amount_kobo })));
-route('GET', '/api/admin/quote-requests', 'admin', () => db.prepare('SELECT * FROM quote_requests ORDER BY id DESC LIMIT 500').all());
+route('GET', '/api/admin/quote-requests', 'admin', () => db.prepare('SELECT id,customer_type,name,phone,email,organisation,site_type,panel_count,mounting,access,address,frequency,preferred_date,notes,status,quote_kobo,quote_message,created_at,updated_at FROM quote_requests ORDER BY id DESC LIMIT 500').all());
 // Job photos are stored in SQLite so they follow the database onto its persistent Railway volume.
 route('GET', '/api/admin/bookings/:id/photos', 'admin', c => {
   const id = +c.m[1];
@@ -317,11 +336,12 @@ route('GET', '/api/admin/job-photos/:id', 'admin', c => {
   return { image: p };
 });
 route('PATCH', '/api/admin/quote-requests/:id', 'admin', c => {
-  const q = db.prepare('SELECT * FROM quote_requests WHERE id=?').get(+c.m[1]); if (!q) throw new HttpError(404, 'Quotation request not found');
+  const q = db.prepare('SELECT id FROM quote_requests WHERE id=?').get(+c.m[1]); if (!q) throw new HttpError(404, 'Quotation request not found');
   const allowed = ['new', 'reviewing', 'quoted', 'accepted', 'declined'];
   if (allowed.includes(c.data.status)) db.prepare('UPDATE quote_requests SET status=?,updated_at=? WHERE id=?').run(c.data.status, now(), q.id);
   if ('quote_naira' in c.data) db.prepare('UPDATE quote_requests SET quote_kobo=?,updated_at=? WHERE id=?').run(c.data.quote_naira === '' || c.data.quote_naira == null ? null : toKobo(c.data.quote_naira), now(), q.id);
-  return db.prepare('SELECT * FROM quote_requests WHERE id=?').get(q.id);
+  if ('quote_message' in c.data) db.prepare('UPDATE quote_requests SET quote_message=?,updated_at=? WHERE id=?').run(str(c.data.quote_message, 1000), now(), q.id);
+  return db.prepare('SELECT id,customer_type,name,phone,email,organisation,site_type,panel_count,mounting,access,address,frequency,preferred_date,notes,status,quote_kobo,quote_message,created_at,updated_at FROM quote_requests WHERE id=?').get(q.id);
 });
 route('PATCH', '/api/admin/bookings/:id', 'admin', c => {
   const b = db.prepare('SELECT id FROM bookings WHERE id=?').get(+c.m[1]); if (!b) throw new HttpError(404, 'Not found');
