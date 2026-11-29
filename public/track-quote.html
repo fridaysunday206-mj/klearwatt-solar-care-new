@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#12372d"><meta name="robots" content="noindex,nofollow"><title>Track quotation | KlearWatt Solar Care</title><link rel="stylesheet" href="/app.css"></head>
+<body>
+<header><div class="wrap nav"><a class="brand" href="/">Klear<span>Watt</span> Solar Care</a><a class="l" href="/">Home</a></div></header>
+<main class="wrap" style="max-width:720px">
+ <p class="muted small">PRIVATE QUOTATION TRACKING</p><h1>Your quotation request</h1>
+ <p class="muted">Check the progress of your solar panel cleaning quotation without creating an account.</p>
+ <div id="loading" class="box">Loading your request…</div>
+ <div id="error" class="msg err hidden" role="alert">This private tracking link is invalid or unavailable. If you still need help, contact KlearWatt on <a href="https://wa.me/2349037885738">WhatsApp</a>.</div>
+ <section id="details" class="box hidden" aria-live="polite">
+  <div class="bk"><strong id="ref"></strong><span id="status" class="pill"></span></div>
+  <p class="muted small" id="updated"></p><hr>
+  <div class="grid"><div><span class="muted small">Customer type</span><strong id="type" style="display:block"></strong></div><div><span class="muted small">Site type</span><strong id="site" style="display:block"></strong></div><div><span class="muted small">Panel count</span><strong id="panels" style="display:block"></strong></div><div><span class="muted small">Cleaning preference</span><strong id="frequency" style="display:block"></strong></div></div>
+  <div id="priceWrap" class="msg hidden"><span class="muted small">Quotation amount</span><h2 id="price" style="margin:2px 0"></h2></div>
+  <div id="messageWrap" class="msg hidden"><strong>Message from KlearWatt</strong><p id="quoteMessage" style="margin-bottom:0;white-space:pre-wrap"></p></div>
+  <p class="muted small">This page shows your request status and quotation information only. For changes or questions, contact our team.</p>
+  <a class="btn dark" href="https://wa.me/2349037885738">Contact us on WhatsApp</a>
+ </section>
+ <p class="muted small">Keep this private link safe. Anyone who has it may view this quotation status. Do not post it publicly.</p>
+</main>
+<script>
+const token=new URLSearchParams(location.search).get('t');
+const $=id=>document.getElementById(id);
+const labels={new:'Request received',reviewing:'Under review',quoted:'Quotation prepared',accepted:'Accepted',declined:'Declined'};
+const naira=kobo=>new Intl.NumberFormat('en-NG',{style:'currency',currency:'NGN',maximumFractionDigits:2}).format(kobo/100);
+(async()=>{
+ if(!token){$('loading').classList.add('hidden');$('error').classList.remove('hidden');return;}
+ try{
+  const r=await fetch('/api/quote-tracking/'+encodeURIComponent(token),{cache:'no-store'});
+  const q=await r.json();if(!r.ok)throw new Error(q.error||'Unavailable');
+  $('ref').textContent='Request #'+q.id;
+  $('status').textContent=labels[q.status]||'In progress';
+  $('type').textContent=q.customer_type==='commercial'?'Commercial':'Residential';
+  $('site').textContent=q.site_type||'Not specified';
+  $('panels').textContent=q.panel_count==null?'Not specified':q.panel_count.toLocaleString('en-NG');
+  $('frequency').textContent=q.frequency||'Not decided';
+  $('updated').textContent='Last updated: '+new Date(q.updated_at||q.created_at).toLocaleString('en-NG');
+  if(q.quote_kobo!=null){$('price').textContent=naira(q.quote_kobo);$('priceWrap').classList.remove('hidden');}
+  if(q.quote_message){$('quoteMessage').textContent=q.quote_message;$('messageWrap').classList.remove('hidden');}
+  $('loading').classList.add('hidden');$('details').classList.remove('hidden');
+ }catch(e){$('loading').classList.add('hidden');$('error').classList.remove('hidden');}
+})();
+</script>
+</body></html>

@@ -1,0 +1,23 @@
+name: KlearWatt quotation tracking tests
+
+on:
+  push:
+    branches:
+      - feature/private-quote-tracking-20261129
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out feature branch
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run isolated mock-Paystack test suite
+        run: npm test
