@@ -37,6 +37,10 @@ async function modernSignedHook(ev, data, { offset = 0, multiple = false, goodSi
   ok(submittedQuote.s === 200 && submittedQuote.j.request_id && /^[A-Za-z0-9_-]{43}$/.test(token || ''), 'quote request returns a 256-bit private tracking link');
   const trackedQuote = token ? await quoteCustomer('GET', '/api/quote-tracking/' + token) : { s: 0, j: {} };
   ok(trackedQuote.s === 200 && trackedQuote.j.status === 'new' && trackedQuote.j.panel_count === 8, 'customer can view their own request status without an account');
+  const lookedUpQuote = await quoteCustomer('POST', '/api/quote-tracking-lookup', { request_id: submittedQuote.j.request_id, phone: '+234 801 234 5678' });
+  ok(lookedUpQuote.s === 200 && lookedUpQuote.j.status === 'new' && lookedUpQuote.j.panel_count === 8, 'customer can find a quotation by request number and matching phone number');
+  ok(!('phone' in lookedUpQuote.j) && !JSON.stringify(lookedUpQuote.j).includes('private@example.test') && !JSON.stringify(lookedUpQuote.j).includes('Private full address') && !JSON.stringify(lookedUpQuote.j).includes('Private internal notes'), 'request lookup excludes customer contact details, address and internal notes');
+  ok((await quoteCustomer('POST', '/api/quote-tracking-lookup', { request_id: submittedQuote.j.request_id, phone: '08099999999' })).s === 404, 'request lookup rejects a mismatched phone number');
   ok(!JSON.stringify(trackedQuote.j).includes('private@example.test') && !JSON.stringify(trackedQuote.j).includes('Private full address') && !JSON.stringify(trackedQuote.j).includes('Private internal notes') && !('phone' in trackedQuote.j), 'tracking response excludes contact details, full address and internal notes');
   const adminQuotes = await admin('GET', '/api/admin/quote-requests');
   const adminQuote = adminQuotes.j.find(q => q.id === submittedQuote.j.request_id);
@@ -47,7 +51,7 @@ async function modernSignedHook(ev, data, { offset = 0, multiple = false, goodSi
   ok((await quoteCustomer('GET', '/api/quote-tracking/' + 'A'.repeat(43))).s === 404 && (await quoteCustomer('GET', '/api/quote-tracking/not-a-token')).s === 404, 'unknown or malformed tracking tokens are rejected');
   const trackPage = await fetch(BASE + '/track-quote.html');
   const trackHtml = await trackPage.text();
-  ok(trackPage.status === 200 && trackHtml.includes('PRIVATE QUOTATION TRACKING') && trackHtml.includes('noindex,nofollow'), 'private tracking page is served and excluded from search indexing');
+  ok(trackPage.status === 200 && trackHtml.includes('QUOTATION TRACKING') && trackHtml.includes('lookupForm') && trackHtml.includes('noindex,nofollow'), 'private tracking page is served and excluded from search indexing');
   const pk = (await admin('GET', '/api/admin/packages')).j; const byName = n => pk.find(p => p.name === n);
   ok(pk.every(p => p.price_kobo == null), 'no prices are invented (all start empty)');
   ok((await cu('GET', '/api/admin/summary')).s === 403, 'customer cannot open admin API');
