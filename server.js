@@ -184,7 +184,7 @@ route('POST', '/api/quote-requests', null, c => {
   const type = ['residential', 'commercial'].includes(d.customer_type) ? d.customer_type : null;
   const name = str(d.name, 80), phone = str(d.phone, 30), address = str(d.address, 240);
   if (!type || !name || !phone || !address) throw new HttpError(400, 'Choose residential or commercial and provide your name, phone and site address.');
-  if (d.email && !/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(str(d.email, 120))) throw new HttpError(400, 'Enter a valid email address or leave it blank.');
+  if (d.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(str(d.email, 120))) throw new HttpError(400, 'Enter a valid email address or leave it blank.');
   const count = d.panel_count === '' || d.panel_count == null ? null : Number(d.panel_count);
   if (count != null && (!Number.isInteger(count) || count < 1 || count > 10000000)) throw new HttpError(400, 'Enter a valid panel count.');
   const token = crypto.randomBytes(32).toString('base64url');
