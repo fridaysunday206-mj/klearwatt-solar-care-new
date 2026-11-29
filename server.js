@@ -218,9 +218,9 @@ function limitQuoteLookup(req) {
 route('POST', '/api/quote-tracking-lookup', null, c => {
   limitQuoteLookup(c.req);
   const idText = str(c.data.request_id, 12);
-  const phoneDigits = v => String(v == null ? '' : v).replace(/\\D/g, '').slice(-10);
+  const phoneDigits = v => String(v == null ? '' : v).replace(/\D/g, '').slice(-10);
   const phone = phoneDigits(c.data.phone);
-  if (!/^\\d{1,10}$/.test(idText) || Number(idText) < 1 || !/^\\d{10}$/.test(phone)) {
+  if (!/^\d{1,10}$/.test(idText) || Number(idText) < 1 || !/^\d{10}$/.test(phone)) {
     throw new HttpError(400, 'Enter your request number and the phone number used on the quotation form.');
   }
   const q = db.prepare('SELECT id,phone,customer_type,site_type,panel_count,frequency,status,quote_kobo,quote_message,created_at,updated_at FROM quote_requests WHERE id=?').get(Number(idText));
