@@ -204,6 +204,37 @@ route('GET', '/api/quote-tracking/:token', null, c => {
   return q;
 });
 
+// Allow a customer who did not create an account (or lost the private link) to find a request
+// using its request number and the same phone number submitted on the quotation form.
+// Return only customer-facing fields; never expose the phone, email, address or internal notes.
+const quoteLookupHits = new Map();
+function limitQuoteLookup(req) {
+  const ip = req.socket.remoteAddress || 'unknown', t = Date.now();
+  let h = quoteLookupHits.get(ip);
+  if (!h || h.r < t) h = { n: 0, r: t + 9e5 };
+  if (++h.n > 5) throw new HttpError(429, 'Too many lookup attempts. Please try again in 15 minutes.');
+  quoteLookupHits.set(ip, h);
+}
+route('POST', '/api/quote-tracking-lookup', null, c => {
+  limitQuoteLookup(c.req);
+  const idText = str(c.data.request_id, 12);
+  const phoneDigits = v => String(v == null ? '' : v).replace(/\\D/g, '').slice(-10);
+  const phone = phoneDigits(c.data.phone);
+  if (!/^\\d{1,10}$/.test(idText) || Number(idText) < 1 || !/^\\d{10}$/.test(phone)) {
+    throw new HttpError(400, 'Enter your request number and the phone number used on the quotation form.');
+  }
+  const q = db.prepare('SELECT id,phone,customer_type,site_type,panel_count,frequency,status,quote_kobo,quote_message,created_at,updated_at FROM quote_requests WHERE id=?').get(Number(idText));
+  const storedPhone = q ? phoneDigits(q.phone) : '';
+  if (!q || !sameStr(phone, storedPhone)) {
+    throw new HttpError(404, 'We could not find a request matching those details. Check the request number and phone number.');
+  }
+  return {
+    id: q.id, customer_type: q.customer_type, site_type: q.site_type, panel_count: q.panel_count,
+    frequency: q.frequency, status: q.status, quote_kobo: q.quote_kobo, quote_message: q.quote_message,
+    created_at: q.created_at, updated_at: q.updated_at
+  };
+});
+
 route('POST', '/api/bookings', 'user', c => {
   const pk = db.prepare('SELECT * FROM packages WHERE name=? AND active=1').get(str(c.data.plan));
   if (!pk) throw new HttpError(400, 'Choose a service option');
