@@ -32,7 +32,7 @@ Never interchange the WhatsApp and telephone numbers.
 - Paystack: one-time payments, monthly subscriptions (weekly / every-two-weeks packages billed monthly), automatic verification via Paystack’s server API, timestamped `Paystack-Signature` verification plus legacy `x-paystack-signature` support, renewal / failed-renewal / cancel handling
 - Safety: secret key only in server environment; amount always read from the database; booking is “paid” only after Paystack confirms success with matching amount and NGN; unique references, atomic updates and webhook de-duplication stop double processing
 - Prices are **not** pre-filled. Set them in Admin. A customer’s Pay Now button appears only when a price exists.
-- 64 automated tests (`npm test`) against a mock Paystack: success, failed, cancelled, tampered amount, duplicates, webhook signature/replay, subscriptions (create, renewal, failed, cancel), manual payments, access control.  
+- 70 automated tests (`npm test`) against a mock Paystack: success, failed, cancelled, tampered amount, duplicates, webhook signature/replay, subscriptions (create, renewal, failed, cancel), manual payments, access control.  
   They prove the logic; they do **not** touch the real Paystack.
 
 ---
@@ -150,7 +150,7 @@ klearwatt-solar-care/
 │   └── images/
 │       └── before-after.jpg   # Photo-style illustrative multi-panel before/after visual
 ├── test/
-│   ├── run.js             # 64 automated tests
+│   ├── run.js             # 70 automated tests
 │   └── mock-paystack.js
 └── README.md
 ```
@@ -164,7 +164,7 @@ cp .env.example .env
 # edit .env with your test keys
 node server.js
 # open http://localhost:3000
-npm test   # runs the 64 automated tests
+npm test   # runs the 70 automated tests
 ```
 
 ---
@@ -187,5 +187,5 @@ npm test   # runs the 64 automated tests
 - [x] Telephone 07087942034 used only for Call buttons and tel: links
 - [x] Service area correctly described as Karu LGA + listed communities
 - [x] Cartoon illustration removed and replaced with multi-panel before/after visual
-- [x] 64 automated tests pass against the local mock Paystack
+- [x] 70 automated tests pass against the local mock Paystack
 - [x] Project files prepared for GitHub + Railway (subject to owner’s account setup, Paystack credentials and volume configuration)
