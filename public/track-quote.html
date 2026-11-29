@@ -4,10 +4,18 @@
 <body>
 <header><div class="wrap nav"><a class="brand" href="/">Klear<span>Watt</span> Solar Care</a><a class="l" href="/">Home</a></div></header>
 <main class="wrap" style="max-width:720px">
- <p class="muted small">PRIVATE QUOTATION TRACKING</p><h1>Your quotation request</h1>
- <p class="muted">Check the progress of your solar panel cleaning quotation without creating an account.</p>
- <div id="loading" class="box">Loading your request…</div>
- <div id="error" class="msg err hidden" role="alert">This private tracking link is invalid or unavailable. If you still need help, contact KlearWatt on <a href="https://wa.me/2349037885738">WhatsApp</a>.</div>
+ <p class="muted small">QUOTATION TRACKING</p><h1>Your quotation request</h1>
+ <p class="muted">Check the progress of your solar panel cleaning quotation. You do not need to create an account.</p>
+ <form id="lookupForm" class="box">
+  <h2 style="margin:0 0 6px">Find your request</h2>
+  <p class="muted small">Enter the request number shown after you submitted the form and the same phone number you used.</p>
+  <div class="field"><label for="lookupRequest">Request number</label><input id="lookupRequest" name="request_id" type="number" min="1" step="1" inputmode="numeric" required placeholder="e.g. 24"></div>
+  <div class="field"><label for="lookupPhone">Phone number used on the request</label><input id="lookupPhone" name="phone" type="tel" autocomplete="tel" required placeholder="e.g. 08012345678"></div>
+  <button id="lookupButton" class="btn dark" type="submit">Find my request</button>
+  <div id="lookupMessage" class="msg hidden" role="status" aria-live="polite"></div>
+ </form>
+ <div id="loading" class="box hidden">Loading your request…</div>
+ <div id="error" class="msg err hidden" role="alert">This private tracking link is invalid or unavailable. Return to the homepage and use the request number and phone number lookup.</div>
  <section id="details" class="box hidden" aria-live="polite">
   <div class="bk"><strong id="ref"></strong><span id="status" class="pill"></span></div>
   <p class="muted small" id="updated"></p><hr>
@@ -16,30 +24,51 @@
   <div id="messageWrap" class="msg hidden"><strong>Message from KlearWatt</strong><p id="quoteMessage" style="margin-bottom:0;white-space:pre-wrap"></p></div>
   <p class="muted small">This page shows your request status and quotation information only. For changes or questions, contact our team.</p>
   <a class="btn dark" href="https://wa.me/2349037885738">Contact us on WhatsApp</a>
+  <button id="anotherRequest" class="btn" type="button" style="margin-left:8px">Check another request</button>
  </section>
- <p class="muted small">Keep this private link safe. Anyone who has it may view this quotation status. Do not post it publicly.</p>
+ <p class="muted small">For privacy, you must provide both the request number and the phone number used when submitting it. Lookup attempts are limited.</p>
 </main>
 <script>
 const token=new URLSearchParams(location.search).get('t');
 const $=id=>document.getElementById(id);
 const labels={new:'Request received',reviewing:'Under review',quoted:'Quotation prepared',accepted:'Accepted',declined:'Declined'};
 const naira=kobo=>new Intl.NumberFormat('en-NG',{style:'currency',currency:'NGN',maximumFractionDigits:2}).format(kobo/100);
-(async()=>{
- if(!token){$('loading').classList.add('hidden');$('error').classList.remove('hidden');return;}
+function showQuote(q){
+ $('ref').textContent='Request #'+q.id;
+ $('status').textContent=labels[q.status]||'In progress';
+ $('type').textContent=q.customer_type==='commercial'?'Commercial':'Residential';
+ $('site').textContent=q.site_type||'Not specified';
+ $('panels').textContent=q.panel_count==null?'Not specified':Number(q.panel_count).toLocaleString('en-NG');
+ $('frequency').textContent=q.frequency||'Not decided';
+ $('updated').textContent='Last updated: '+new Date(q.updated_at||q.created_at).toLocaleString('en-NG');
+ if(q.quote_kobo!=null){$('price').textContent=naira(q.quote_kobo);$('priceWrap').classList.remove('hidden');}
+ if(q.quote_message){$('quoteMessage').textContent=q.quote_message;$('messageWrap').classList.remove('hidden');}
+ $('loading').classList.add('hidden');$('lookupForm').classList.add('hidden');$('error').classList.add('hidden');$('details').classList.remove('hidden');
+}
+async function loadPrivateLink(){
+ $('lookupForm').classList.add('hidden');$('loading').classList.remove('hidden');
  try{
   const r=await fetch('/api/quote-tracking/'+encodeURIComponent(token),{cache:'no-store'});
   const q=await r.json();if(!r.ok)throw new Error(q.error||'Unavailable');
-  $('ref').textContent='Request #'+q.id;
-  $('status').textContent=labels[q.status]||'In progress';
-  $('type').textContent=q.customer_type==='commercial'?'Commercial':'Residential';
-  $('site').textContent=q.site_type||'Not specified';
-  $('panels').textContent=q.panel_count==null?'Not specified':q.panel_count.toLocaleString('en-NG');
-  $('frequency').textContent=q.frequency||'Not decided';
-  $('updated').textContent='Last updated: '+new Date(q.updated_at||q.created_at).toLocaleString('en-NG');
-  if(q.quote_kobo!=null){$('price').textContent=naira(q.quote_kobo);$('priceWrap').classList.remove('hidden');}
-  if(q.quote_message){$('quoteMessage').textContent=q.quote_message;$('messageWrap').classList.remove('hidden');}
-  $('loading').classList.add('hidden');$('details').classList.remove('hidden');
+  showQuote(q);
  }catch(e){$('loading').classList.add('hidden');$('error').classList.remove('hidden');}
-})();
+}
+$('lookupForm').addEventListener('submit',async e=>{
+ e.preventDefault();
+ const button=$('lookupButton'), message=$('lookupMessage');
+ button.disabled=true;button.textContent='Checking…';message.classList.add('hidden');message.textContent='';
+ try{
+  const r=await fetch('/api/quote-tracking-lookup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({request_id:$('lookupRequest').value,phone:$('lookupPhone').value})});
+  const q=await r.json();if(!r.ok)throw new Error(q.error||'Could not find that request.');
+  showQuote(q);
+ }catch(err){message.textContent=err.message||'Could not find that request. Check the details and try again.';message.classList.remove('hidden');message.classList.add('err');}
+ finally{button.disabled=false;button.textContent='Find my request';}
+});
+$('anotherRequest').addEventListener('click',()=>{
+ $('details').classList.add('hidden');$('priceWrap').classList.add('hidden');$('messageWrap').classList.add('hidden');
+ $('lookupForm').classList.remove('hidden');$('lookupMessage').classList.add('hidden');$('lookupRequest').value='';$('lookupPhone').value='';
+});
+if(token) loadPrivateLink();
+else $('lookupForm').classList.remove('hidden');
 </script>
 </body></html>
