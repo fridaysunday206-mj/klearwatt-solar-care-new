@@ -51,7 +51,7 @@ async function modernSignedHook(ev, data, { offset = 0, multiple = false, goodSi
   ok((await quoteCustomer('GET', '/api/quote-tracking/' + 'A'.repeat(43))).s === 404 && (await quoteCustomer('GET', '/api/quote-tracking/not-a-token')).s === 404, 'unknown or malformed tracking tokens are rejected');
   const trackPage = await fetch(BASE + '/track-quote.html');
   const trackHtml = await trackPage.text();
-  ok(trackPage.status === 200 && trackHtml.includes('QUOTATION TRACKING') && trackHtml.includes('lookupForm') && trackHtml.includes('noindex,nofollow'), 'private tracking page is served and excluded from search indexing');
+  ok(trackPage.status === 200 && trackHtml.includes('QUOTATION TRACKING') && trackHtml.includes('lookupForm') && trackHtml.includes('savedRequests') && trackHtml.includes('localStorage') && trackHtml.includes('noindex,nofollow'), 'private tracking page is served and excluded from search indexing');
   const pk = (await admin('GET', '/api/admin/packages')).j; const byName = n => pk.find(p => p.name === n);
   ok(pk.every(p => p.price_kobo == null), 'no prices are invented (all start empty)');
   ok((await cu('GET', '/api/admin/summary')).s === 403, 'customer cannot open admin API');

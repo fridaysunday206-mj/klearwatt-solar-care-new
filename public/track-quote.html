@@ -4,18 +4,24 @@
 <body>
 <header><div class="wrap nav"><a class="brand" href="/">Klear<span>Watt</span> Solar Care</a><a class="l" href="/">Home</a></div></header>
 <main class="wrap" style="max-width:720px">
- <p class="muted small">QUOTATION TRACKING</p><h1>Your quotation request</h1>
- <p class="muted">Check the progress of your solar panel cleaning quotation. You do not need to create an account.</p>
+ <p class="muted small">QUOTATION TRACKING</p><h1>Your quotation requests</h1>
+ <p class="muted">Your saved requests appear here automatically on this phone/browser. You do not need to remember the request number.</p>
+ <section id="savedRequests" class="box hidden">
+  <h2 style="margin:0 0 6px">Requests saved on this device</h2>
+  <p class="muted small">Select a request to see its latest status and quotation. These saved links are private to this browser profile.</p>
+  <div id="savedList"></div>
+  <p id="savedNotice" class="muted small hidden"></p>
+ </section>
  <form id="lookupForm" class="box">
-  <h2 style="margin:0 0 6px">Find your request</h2>
-  <p class="muted small">Enter the request number shown after you submitted the form and the same phone number you used.</p>
+  <h2 style="margin:0 0 6px">Find a request manually</h2>
+  <p class="muted small">Use this only if you are on a different phone/browser or your request is not saved here. Enter the request number and the phone number used on the quotation form.</p>
   <div class="field"><label for="lookupRequest">Request number</label><input id="lookupRequest" name="request_id" type="number" min="1" step="1" inputmode="numeric" required placeholder="e.g. 24"></div>
   <div class="field"><label for="lookupPhone">Phone number used on the request</label><input id="lookupPhone" name="phone" type="tel" autocomplete="tel" required placeholder="e.g. 08012345678"></div>
   <button id="lookupButton" class="btn dark" type="submit">Find my request</button>
   <div id="lookupMessage" class="msg hidden" role="status" aria-live="polite"></div>
  </form>
  <div id="loading" class="box hidden">Loading your request…</div>
- <div id="error" class="msg err hidden" role="alert">This private tracking link is invalid or unavailable. Return to the homepage and use the request number and phone number lookup.</div>
+ <div id="error" class="msg err hidden" role="alert">This private tracking link is invalid or unavailable. Return to the homepage and use your saved request list or manual lookup.</div>
  <section id="details" class="box hidden" aria-live="polite">
   <div class="bk"><strong id="ref"></strong><span id="status" class="pill"></span></div>
   <p class="muted small" id="updated"></p><hr>
@@ -24,15 +30,27 @@
   <div id="messageWrap" class="msg hidden"><strong>Message from KlearWatt</strong><p id="quoteMessage" style="margin-bottom:0;white-space:pre-wrap"></p></div>
   <p class="muted small">This page shows your request status and quotation information only. For changes or questions, contact our team.</p>
   <a class="btn dark" href="https://wa.me/2349037885738">Contact us on WhatsApp</a>
-  <button id="anotherRequest" class="btn" type="button" style="margin-left:8px">Check another request</button>
+  <button id="anotherRequest" class="btn" type="button" style="margin-left:8px">Back to my requests</button>
  </section>
- <p class="muted small">For privacy, you must provide both the request number and the phone number used when submitting it. Lookup attempts are limited.</p>
+ <p class="muted small">For privacy, saved requests are stored in this browser profile. Do not use this feature on a shared or public device. If you change phones or browsers, use the manual lookup details above or contact us.</p>
 </main>
 <script>
 const token=new URLSearchParams(location.search).get('t');
+const STORAGE_KEY='kw_saved_quote_requests_v1';
 const $=id=>document.getElementById(id);
 const labels={new:'Request received',reviewing:'Under review',quoted:'Quotation prepared',accepted:'Accepted',declined:'Declined'};
 const naira=kobo=>new Intl.NumberFormat('en-NG',{style:'currency',currency:'NGN',maximumFractionDigits:2}).format(kobo/100);
+function readSaved(){
+ try{const a=JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]');return Array.isArray(a)?a.filter(x=>x&&typeof x.token==='string'&&/^[A-Za-z0-9_-]{43}$/.test(x.token)):[];}
+ catch(e){return [];}
+}
+function saveRequest(id,t){
+ try{
+  const a=readSaved().filter(x=>String(x.id)!==String(id));
+  a.unshift({id:Number(id),token:t,savedAt:new Date().toISOString()});
+  localStorage.setItem(STORAGE_KEY,JSON.stringify(a.slice(0,20)));
+ }catch(e){}
+}
 function showQuote(q){
  $('ref').textContent='Request #'+q.id;
  $('status').textContent=labels[q.status]||'In progress';
@@ -41,22 +59,49 @@ function showQuote(q){
  $('panels').textContent=q.panel_count==null?'Not specified':Number(q.panel_count).toLocaleString('en-NG');
  $('frequency').textContent=q.frequency||'Not decided';
  $('updated').textContent='Last updated: '+new Date(q.updated_at||q.created_at).toLocaleString('en-NG');
+ $('priceWrap').classList.add('hidden');$('messageWrap').classList.add('hidden');
  if(q.quote_kobo!=null){$('price').textContent=naira(q.quote_kobo);$('priceWrap').classList.remove('hidden');}
  if(q.quote_message){$('quoteMessage').textContent=q.quote_message;$('messageWrap').classList.remove('hidden');}
- $('loading').classList.add('hidden');$('lookupForm').classList.add('hidden');$('error').classList.add('hidden');$('details').classList.remove('hidden');
+ $('loading').classList.add('hidden');$('lookupForm').classList.add('hidden');$('savedRequests').classList.add('hidden');$('error').classList.add('hidden');$('details').classList.remove('hidden');
+}
+async function fetchTracked(t){
+ const r=await fetch('/api/quote-tracking/'+encodeURIComponent(t),{cache:'no-store'});
+ const q=await r.json();if(!r.ok)throw new Error(q.error||'Unavailable');return q;
+}
+function renderSavedList(){
+ const saved=readSaved();
+ $('savedList').replaceChildren();
+ if(!saved.length){$('savedRequests').classList.add('hidden');return;}
+ $('savedRequests').classList.remove('hidden');
+ $('savedNotice').classList.add('hidden');
+ saved.forEach(item=>{
+  const row=document.createElement('div');row.className='box';row.style.margin='10px 0';
+  const title=document.createElement('strong');title.textContent='Request #'+item.id;
+  const button=document.createElement('button');button.className='btn dark sm';button.type='button';button.textContent='View status';
+  const status=document.createElement('span');status.className='pill';status.textContent='Checking…';
+  const updated=document.createElement('p');updated.className='muted small';updated.style.margin='5px 0 10px';
+  row.append(title,status,updated,button);$('savedList').append(row);
+  button.addEventListener('click',async()=>{
+   button.disabled=true;button.textContent='Loading…';
+   try{showQuote(await fetchTracked(item.token));}
+   catch(e){button.disabled=false;button.textContent='Try again';status.textContent='Unavailable';}
+  });
+  fetchTracked(item.token).then(q=>{
+   status.textContent=labels[q.status]||'In progress';
+   updated.textContent='Last updated: '+new Date(q.updated_at||q.created_at).toLocaleString('en-NG');
+  }).catch(()=>{status.textContent='Unavailable';updated.textContent='This saved request could not be loaded.';button.textContent='Try again';});
+ });
 }
 async function loadPrivateLink(){
- $('lookupForm').classList.add('hidden');$('loading').classList.remove('hidden');
+ $('lookupForm').classList.add('hidden');$('savedRequests').classList.add('hidden');$('loading').classList.remove('hidden');
  try{
-  const r=await fetch('/api/quote-tracking/'+encodeURIComponent(token),{cache:'no-store'});
-  const q=await r.json();if(!r.ok)throw new Error(q.error||'Unavailable');
-  showQuote(q);
- }catch(e){$('loading').classList.add('hidden');$('error').classList.remove('hidden');}
+  const q=await fetchTracked(token);saveRequest(q.id,token);showQuote(q);
+ }catch(e){$('loading').classList.add('hidden');$('error').classList.remove('hidden');renderSavedList();}
 }
 $('lookupForm').addEventListener('submit',async e=>{
  e.preventDefault();
- const button=$('lookupButton'), message=$('lookupMessage');
- button.disabled=true;button.textContent='Checking…';message.classList.add('hidden');message.textContent='';
+ const button=$('lookupButton'),message=$('lookupMessage');
+ button.disabled=true;button.textContent='Checking…';message.classList.add('hidden');message.classList.remove('err');message.textContent='';
  try{
   const r=await fetch('/api/quote-tracking-lookup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({request_id:$('lookupRequest').value,phone:$('lookupPhone').value})});
   const q=await r.json();if(!r.ok)throw new Error(q.error||'Could not find that request.');
@@ -67,8 +112,9 @@ $('lookupForm').addEventListener('submit',async e=>{
 $('anotherRequest').addEventListener('click',()=>{
  $('details').classList.add('hidden');$('priceWrap').classList.add('hidden');$('messageWrap').classList.add('hidden');
  $('lookupForm').classList.remove('hidden');$('lookupMessage').classList.add('hidden');$('lookupRequest').value='';$('lookupPhone').value='';
+ renderSavedList();
 });
 if(token) loadPrivateLink();
-else $('lookupForm').classList.remove('hidden');
+else renderSavedList();
 </script>
 </body></html>

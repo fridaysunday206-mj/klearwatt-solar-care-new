@@ -404,8 +404,16 @@ form.addEventListener('submit',async e=>{
   const r=await fetch('/api/quote-requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
   const j=await r.json();
   if(!r.ok)throw new Error(j.error||'We could not submit your request. Please try again.');
+  // Remember this private tracking link on the customer's current phone/browser.
+  // The customer can return later without having to remember the request number.
+  try {
+   const key='kw_saved_quote_requests_v1';
+   const saved=JSON.parse(localStorage.getItem(key)||'[]');
+   const next=[{id:j.request_id,token:new URL(j.tracking_url,location.origin).searchParams.get('t'),savedAt:new Date().toISOString()},...saved.filter(x=>x&&String(x.id)!==String(j.request_id))].slice(0,20);
+   localStorage.setItem(key,JSON.stringify(next));
+  } catch(e) {}
   const intro=document.createElement('p');
-  intro.textContent='Thank you, '+data.name+'. Your quotation request #'+j.request_id+' has been received.';
+  intro.textContent='Thank you, '+data.name+'. Your quotation request #'+j.request_id+' has been received and saved on this phone/browser.';
   const link=document.createElement('a');link.className='btn small';link.href=j.tracking_url;link.target='_blank';link.rel='noopener';link.textContent='View quotation status';
   const copy=document.createElement('button');copy.type='button';copy.className='btn small';copy.textContent='Copy private link';
   copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(j.tracking_url);copy.textContent='Link copied';}catch{window.prompt('Copy your private quotation tracking link:',j.tracking_url);}});
