@@ -3,6 +3,7 @@ name: KlearWatt tests
 on:
   push:
     branches:
+      - main
       - klearwatt-safe-work-2026-11-19
   pull_request:
     branches:
