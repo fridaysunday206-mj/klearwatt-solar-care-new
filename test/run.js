@@ -123,8 +123,11 @@ async function modernSignedHook(ev, data, { offset = 0, multiple = false, goodSi
   ok(sentS.body.plan === pl.j.plan_code && sentS.amount === 1200000, 'subscription charge uses the plan code and monthly price');
   await mock('/_set', { reference: s1.reference, set: { status: 'success' } });
   ok((await cu('GET', '/api/pay/verify?reference=' + s1.reference)).j.status === 'success', 'first month verified and paid');
-  await signedHook('subscription.create', { subscription_code: 'SUB_1', customer: { email: 'ada@test.ng' }, plan: { plan_code: pl.j.plan_code } });
+  await signedHook('subscription.create', { subscription_code: 'SUB_1', email_token: 'EMAIL_TOKEN_1', customer: { email: 'ada@test.ng' }, plan: { plan_code: pl.j.plan_code } });
   ok((await cu('GET', '/api/bookings')).j.find(b => b.id === b3.id).subscription_status === 'active', 'subscription.create activates subscription');
+  ok(!(JSON.stringify((await cu('GET', '/api/bookings')).j)).includes('EMAIL_TOKEN_1'), 'subscription email token is never exposed to customers');
+  ok((await other('POST', `/api/bookings/${b3.id}/cancel-subscription`)).s === 404, 'another customer cannot cancel this subscription');
+  ok((await cu('POST', `/api/bookings/${b3.id}/cancel-subscription`)).s === 200 && (await cu('GET', '/api/bookings')).j.find(b => b.id === b3.id).subscription_status === 'non_renewing', 'customer can cancel their own subscription securely');
   ok((await cu('POST', `/api/bookings/${b3.id}/pay`)).s === 409, 'cannot subscribe twice to the same booking');
   await mock('/_set', { reference: 'KW-RENEW1', set: { status: 'success', amount: 1200000, currency: 'NGN', id: 7777 } });
   await signedHook('charge.success', { id: 7777, reference: 'KW-RENEW1', amount: 1200000, currency: 'NGN', customer: { email: 'ada@test.ng' }, plan: { plan_code: pl.j.plan_code } });

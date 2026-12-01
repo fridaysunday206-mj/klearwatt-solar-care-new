@@ -15,11 +15,14 @@ const db = new DatabaseSync(E('DB_PATH') || path.join(__dirname, 'data.db'));
 db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, phone TEXT, pass TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'customer', created_at TEXT);
 CREATE TABLE IF NOT EXISTS packages(id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, kind TEXT NOT NULL, frequency TEXT, price_kobo INTEGER, plan_code TEXT, plan_amount_kobo INTEGER, active INTEGER NOT NULL DEFAULT 1);
-CREATE TABLE IF NOT EXISTS bookings(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), package_id INTEGER NOT NULL REFERENCES packages(id), address TEXT, panels INTEGER, pref_date TEXT, access TEXT, notes TEXT, amount_kobo INTEGER, status TEXT NOT NULL DEFAULT 'requested', payment_status TEXT NOT NULL DEFAULT 'unpaid', plan_code TEXT, subscription_code TEXT, subscription_status TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS bookings(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), package_id INTEGER NOT NULL REFERENCES packages(id), address TEXT, panels INTEGER, pref_date TEXT, access TEXT, notes TEXT, amount_kobo INTEGER, status TEXT NOT NULL DEFAULT 'requested', payment_status TEXT NOT NULL DEFAULT 'unpaid', plan_code TEXT, subscription_code TEXT, subscription_status TEXT, subscription_email_token TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS payments(id INTEGER PRIMARY KEY, reference TEXT UNIQUE NOT NULL, booking_id INTEGER REFERENCES bookings(id), user_id INTEGER REFERENCES users(id), amount_kobo INTEGER NOT NULL, method TEXT NOT NULL, status TEXT NOT NULL, auth_url TEXT, receipt_no TEXT UNIQUE, note TEXT, gateway_id TEXT, paid_at TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS webhook_events(key TEXT PRIMARY KEY, type TEXT, received_at TEXT);
 CREATE TABLE IF NOT EXISTS quote_requests(id INTEGER PRIMARY KEY, customer_type TEXT NOT NULL, name TEXT NOT NULL, phone TEXT NOT NULL, email TEXT, organisation TEXT, site_type TEXT, panel_count INTEGER, mounting TEXT, access TEXT, address TEXT NOT NULL, frequency TEXT, preferred_date TEXT, notes TEXT, status TEXT NOT NULL DEFAULT 'new', quote_kobo INTEGER, created_at TEXT NOT NULL, updated_at TEXT);
 CREATE TABLE IF NOT EXISTS job_photos(id INTEGER PRIMARY KEY, booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE, phase TEXT NOT NULL CHECK(phase IN ('before','after')), mime TEXT NOT NULL CHECK(mime IN ('image/jpeg','image/png','image/webp')), data BLOB NOT NULL, uploaded_at TEXT NOT NULL);`);
+// Safe migrations for existing production databases.
+const bookingColumns = db.prepare('PRAGMA table_info(bookings)').all();
+if (!bookingColumns.some(c => c.name === 'subscription_email_token')) db.exec('ALTER TABLE bookings ADD COLUMN subscription_email_token TEXT');
 // Add fields for private quotation tracking without disturbing existing customer requests.
 const quoteColumns = db.prepare('PRAGMA table_info(quote_requests)').all();
 if (!quoteColumns.some(c => c.name === 'token_hash')) db.exec('ALTER TABLE quote_requests ADD COLUMN token_hash TEXT');
@@ -116,7 +119,7 @@ const payable = b => b.kind === 'subscription' ? b.price_kobo : b.amount_kobo;
 function canPay(b) {
   const amt = payable(b);
   if (!amt || amt <= 0) return false;
-  if (b.kind === 'subscription') return !!b.plan_code_pkg && b.subscription_status !== 'active';
+  if (b.kind === 'subscription') return !!b.plan_code_pkg && !b.subscription_code && !['active','non_renewing'].includes(b.subscription_status);
   return b.payment_status !== 'paid';
 }
 const BK = `SELECT b.*, p.name plan, p.kind, p.frequency, p.price_kobo, p.plan_code plan_code_pkg FROM bookings b JOIN packages p ON p.id=b.package_id`;
@@ -138,7 +141,7 @@ async function handleEvent(type, d) {
     await syncPayment(d.reference, false); // never trust the webhook body alone: re-verify with Paystack
   } else if (type === 'subscription.create') {
     const b = planCode && bookingFor();
-    if (b) db.prepare("UPDATE bookings SET subscription_code=?,subscription_status='active' WHERE id=?").run(d.subscription_code, b.id);
+    if (b) db.prepare("UPDATE bookings SET subscription_code=?,subscription_status='active',subscription_email_token=? WHERE id=?").run(d.subscription_code, str(d.email_token, 300) || null, b.id);
   } else if (type === 'invoice.payment_failed') {
     const code = d.subscription && d.subscription.subscription_code;
     const b = code && db.prepare('SELECT id,user_id FROM bookings WHERE subscription_code=?').get(code);
@@ -246,6 +249,17 @@ route('POST', '/api/bookings', 'user', c => {
   return shapeBooking(db.prepare(BK + ' WHERE b.id=?').get(id));
 });
 route('GET', '/api/bookings', 'user', c => db.prepare(BK + ' WHERE b.user_id=? ORDER BY b.id DESC').all(c.u.id).map(shapeBooking));
+// Cancellation is initiated by the booking owner. The Paystack email token is never returned to the browser.
+route('POST', '/api/bookings/:id/cancel-subscription', 'user', async c => {
+  const b = db.prepare('SELECT id,subscription_code,subscription_status,subscription_email_token FROM bookings WHERE id=? AND user_id=?').get(+c.m[1], c.u.id);
+  if (!b) throw new HttpError(404, 'Booking not found');
+  if (b.subscription_status === 'cancelled' || b.subscription_status === 'non_renewing') return { ok: true, status: b.subscription_status };
+  if (b.subscription_status !== 'active' || !b.subscription_code) throw new HttpError(409, 'There is no active subscription to cancel.');
+  if (!b.subscription_email_token) throw new HttpError(409, 'Cancellation is not available for this older subscription. Please contact KlearWatt for help.');
+  await ps('POST', '/subscription/disable', { code: b.subscription_code, token: b.subscription_email_token });
+  db.prepare("UPDATE bookings SET subscription_status='non_renewing' WHERE id=?").run(b.id);
+  return { ok: true, status: 'non_renewing' };
+});
 route('GET', '/api/bookings/:id/photos', 'user', c => {
   const id = +c.m[1];
   if (!db.prepare('SELECT 1 FROM bookings WHERE id=? AND user_id=?').get(id, c.u.id)) throw new HttpError(404, 'Booking not found');
@@ -262,7 +276,7 @@ route('GET', '/api/payments', 'user', c => db.prepare('SELECT y.*, p.name plan F
 route('POST', '/api/bookings/:id/pay', 'user', async c => {
   const b = db.prepare(BK + ' WHERE b.id=? AND b.user_id=?').get(+c.m[1], c.u.id);
   if (!b) throw new HttpError(404, 'Booking not found');
-  if (b.kind === 'subscription' ? b.subscription_status === 'active' : b.payment_status === 'paid') throw new HttpError(409, b.kind === 'subscription' ? 'This subscription is already active.' : 'This booking is already paid.');
+  if (b.kind === 'subscription' ? (!!b.subscription_code || ['active','non_renewing'].includes(b.subscription_status)) : b.payment_status === 'paid') throw new HttpError(409, b.kind === 'subscription' ? 'This subscription has already been started for this booking. Please create a new booking to subscribe again.' : 'This booking is already paid.');
   const amount = payable(b);
   if (!amount) throw new HttpError(400, 'Your price has not been confirmed yet. We will send you a quote first.');
   if (b.kind === 'subscription' && !b.plan_code_pkg) throw new HttpError(400, 'This subscription is not ready for online payment yet. Please contact us.');
