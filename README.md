@@ -32,8 +32,8 @@ Never interchange the WhatsApp and telephone numbers.
 - Paystack: one-time payments, monthly subscriptions (weekly / every-two-weeks packages billed monthly), automatic verification via Paystack’s server API, timestamped `Paystack-Signature` verification plus legacy `x-paystack-signature` support, renewal / failed-renewal / cancel handling
 - Safety: secret key only in server environment; amount always read from the database; booking is “paid” only after Paystack confirms success with matching amount and NGN; unique references, atomic updates and webhook de-duplication stop double processing
 - Prices are **not** pre-filled. Set them in Admin. A customer’s Pay Now button appears only when a price exists.
-- 70 automated tests (`npm test`) against a mock Paystack: success, failed, cancelled, tampered amount, duplicates, webhook signature/replay, subscriptions (create, renewal, failed, cancel), manual payments, access control.  
-  They prove the logic; they do **not** touch the real Paystack.
+- 83 automated tests (`npm test`) against a mock Paystack: successful, failed and cancelled payments; tampered amounts; duplicate processing; webhook signatures and replay protection; subscriptions (creation, renewal, failed renewal and customer cancellation); manual payments; quote tracking; customer-data privacy; and access control.  
+  They prove the application logic; they do **not** charge a real card or verify the live Paystack account.
 
 ---
 
