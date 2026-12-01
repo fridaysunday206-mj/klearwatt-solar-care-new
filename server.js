@@ -119,7 +119,7 @@ const payable = b => b.kind === 'subscription' ? b.price_kobo : b.amount_kobo;
 function canPay(b) {
   const amt = payable(b);
   if (!amt || amt <= 0) return false;
-  if (b.kind === 'subscription') return !!b.plan_code_pkg && b.subscription_status !== 'active';
+  if (b.kind === 'subscription') return !!b.plan_code_pkg && !b.subscription_code && !['active','non_renewing'].includes(b.subscription_status);
   return b.payment_status !== 'paid';
 }
 const BK = `SELECT b.*, p.name plan, p.kind, p.frequency, p.price_kobo, p.plan_code plan_code_pkg FROM bookings b JOIN packages p ON p.id=b.package_id`;
@@ -276,7 +276,7 @@ route('GET', '/api/payments', 'user', c => db.prepare('SELECT y.*, p.name plan F
 route('POST', '/api/bookings/:id/pay', 'user', async c => {
   const b = db.prepare(BK + ' WHERE b.id=? AND b.user_id=?').get(+c.m[1], c.u.id);
   if (!b) throw new HttpError(404, 'Booking not found');
-  if (b.kind === 'subscription' ? b.subscription_status === 'active' : b.payment_status === 'paid') throw new HttpError(409, b.kind === 'subscription' ? 'This subscription is already active.' : 'This booking is already paid.');
+  if (b.kind === 'subscription' ? (!!b.subscription_code || ['active','non_renewing'].includes(b.subscription_status)) : b.payment_status === 'paid') throw new HttpError(409, b.kind === 'subscription' ? 'This subscription has already been started for this booking. Please create a new booking to subscribe again.' : 'This booking is already paid.');
   const amount = payable(b);
   if (!amount) throw new HttpError(400, 'Your price has not been confirmed yet. We will send you a quote first.');
   if (b.kind === 'subscription' && !b.plan_code_pkg) throw new HttpError(400, 'This subscription is not ready for online payment yet. Please contact us.');
