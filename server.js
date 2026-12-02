@@ -40,6 +40,39 @@ const hash = p => { const s = crypto.randomBytes(16); return s.toString('hex') +
 const check = (p, h) => { const [s, k] = h.split(':'); const a = crypto.scryptSync(p, Buffer.from(s, 'hex'), 64), b = Buffer.from(k, 'hex'); return a.length === b.length && crypto.timingSafeEqual(a, b); };
 const sign = v => crypto.createHmac('sha256', SECRET).update(v).digest('hex');
 const quoteTokenHash = token => crypto.createHash('sha256').update(token).digest('hex');
+// Optional Resend email alert. Quote requests are saved even if notification delivery fails.
+async function notifyNewQuote(id, d) {
+  const key = E('RESEND_API_KEY'), to = E('QUOTE_ALERT_EMAIL') || E('ADMIN_EMAIL'), from = E('QUOTE_ALERT_FROM');
+  if (!key || !to || !from) return { configured: false };
+  const safe = v => String(v == null ? '' : v).replace(/[<>]/g, '');
+  const textBody = [
+    'A new KlearWatt Solar Care quotation request has been received.',
+    '',
+    'Request #: ' + id,
+    'Customer: ' + safe(d.name),
+    'Type: ' + safe(d.customer_type),
+    'Phone: ' + safe(d.phone),
+    'Email: ' + safe(d.email),
+    'Site: ' + safe(d.address),
+    'Panels: ' + safe(d.panel_count || 'Not stated'),
+    'Preferred schedule: ' + safe(d.frequency || 'Not stated'),
+    'Preferred date: ' + safe(d.preferred_date || 'Not stated'),
+    '',
+    'Open the KlearWatt admin dashboard to review and respond.'
+  ].join('\\n');
+  try {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from, to: [to], subject: 'New KlearWatt quote request #' + id, text: textBody })
+    });
+    if (!response.ok) throw new Error('Resend returned HTTP ' + response.status);
+    return { configured: true, sent: true };
+  } catch (error) {
+    console.error('Quote alert email failed:', error.message);
+    return { configured: true, sent: false };
+  }
+}
 const sameStr = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const mkCookie = uid => { const v = uid + '.' + (Date.now() + 7 * 864e5); return `kw=${v}.${sign(v)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800${APP_URL.startsWith('https') ? '; Secure' : ''}`; };
 const clearCookie = 'kw=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0';
@@ -201,7 +234,7 @@ route('GET', '/api/me', null, c => c.u ? pubUser(c.u) : { guest: true });
 route('GET', '/api/packages', null, () => db.prepare('SELECT name,kind,frequency,price_kobo FROM packages WHERE active=1').all());
 
 // Public quotation enquiries are stored for the admin team; they are not bookings or payments.
-route('POST', '/api/quote-requests', null, c => {
+route('POST', '/api/quote-requests', null, async c => {
   limit(c.req);
   const d = c.data;
   const type = ['residential', 'commercial'].includes(d.customer_type) ? d.customer_type : null;
@@ -213,7 +246,7 @@ route('POST', '/api/quote-requests', null, c => {
   const token = crypto.randomBytes(32).toString('base64url');
   const id = db.prepare(`INSERT INTO quote_requests(customer_type,name,phone,email,organisation,site_type,panel_count,mounting,access,address,frequency,preferred_date,notes,created_at,updated_at,token_hash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .run(type, name, phone, str(d.email, 120).toLowerCase(), str(d.organisation, 120), str(d.site_type, 100), count, str(d.mounting, 60), str(d.access, 60), address, str(d.frequency, 60), optionalDate(d.preferred_date), str(d.notes, 1000), now(), now(), quoteTokenHash(token)).lastInsertRowid;
-  return { ok: true, request_id: id, tracking_url: APP_URL + '/track-quote.html?t=' + token, message: 'Your quotation request has been received. Save your private tracking link to check its progress.' };
+  const alert = await notifyNewQuote(id, d);\n  return { ok: true, request_id: id, tracking_url: APP_URL + '/track-quote.html?t=' + token, message: 'Your quotation request has been received. Save your private tracking link to check its progress.', notification: alert.sent ? 'sent' : alert.configured ? 'failed' : 'not_configured' };
 });
 
 // A high-entropy private link lets a customer check their own quotation without creating an account.
