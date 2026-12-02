@@ -59,7 +59,7 @@ async function notifyNewQuote(id, d) {
     'Preferred date: ' + safe(d.preferred_date || 'Not stated'),
     '',
     'Open the KlearWatt admin dashboard to review and respond.'
-  ].join('\\n');
+  ].join('\n');
   try {
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
