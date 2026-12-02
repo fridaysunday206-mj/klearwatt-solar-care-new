@@ -35,6 +35,7 @@ async function modernSignedHook(ev, data, { offset = 0, multiple = false, goodSi
   const trackingUrl = submittedQuote.j.tracking_url;
   const token = trackingUrl && new URL(trackingUrl).searchParams.get('t');
   ok(submittedQuote.s === 200 && submittedQuote.j.request_id && /^[A-Za-z0-9_-]{43}$/.test(token || ''), 'quote request returns a 256-bit private tracking link');
+  ok(submittedQuote.j.notification === 'not_configured', 'quote is saved and clearly reports when email alerts are not configured');
   const trackedQuote = token ? await quoteCustomer('GET', '/api/quote-tracking/' + token) : { s: 0, j: {} };
   ok(trackedQuote.s === 200 && trackedQuote.j.status === 'new' && trackedQuote.j.panel_count === 8, 'customer can view their own request status without an account');
   const lookedUpQuote = await quoteCustomer('POST', '/api/quote-tracking-lookup', { request_id: submittedQuote.j.request_id, phone: '+234 801 234 5678' });
