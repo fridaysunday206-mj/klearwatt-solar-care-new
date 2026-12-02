@@ -4,11 +4,13 @@ const { spawn } = require('node:child_process'), crypto = require('node:crypto')
 const P = 4555, M = 4556, KEY = 'sk' + '_test_dummy_key_for_tests', WEBHOOK_KEY = 'whsec' + '_dummy_webhook_secret_for_tests', BASE = `http://localhost:${P}`, MOCK = `http://localhost:${M}`;
 const db = path.join(os.tmpdir(), 'kw-test-' + Date.now() + '.db');
 const env = { ...process.env, PORT: P, MOCK_PORT: M, DB_PATH: db, PAYSTACK_BASE_URL: MOCK, PAYSTACK_SECRET_KEY: KEY, PAYSTACK_WEBHOOK_SECRET: WEBHOOK_KEY, SESSION_SECRET: 'x'.repeat(32), ADMIN_EMAIL: 'admin@test.ng', ADMIN_PASSWORD: 'adminpass123', APP_URL: BASE };
-const kids = [spawn('node', [path.join(__dirname, 'mock-paystack.js')], { env }), spawn('node', [path.join(__dirname, '..', 'server.js')], { env, stdio: 'ignore' })];
+const kids = [spawn('node', [path.join(__dirname, 'mock-paystack.js')], { env, stdio: ['ignore', 'pipe', 'pipe'] }), spawn('node', [path.join(__dirname, '..', 'server.js')], { env, stdio: ['ignore', 'pipe', 'pipe'] })];
+const startupOutput = kids.map(() => '');
+kids.forEach((kid, i) => { kid.stdout.on('data', d => startupOutput[i] += d); kid.stderr.on('data', d => startupOutput[i] += d); });
 let pass = 0, fail = 0;
 const ok = (c, name) => { c ? pass++ : fail++; console.log((c ? '  PASS ' : '  FAIL ') + name); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-function client() { let ck = ''; return async (m, p, b, raw) => { const r = await fetch(BASE + p, { method: m, headers: { ...(m === 'GET' ? {} : { 'Content-Type': 'application/json' }), cookie: ck }, body: m === 'GET' ? undefined : (raw || JSON.stringify(b || {})) }); const sc = r.headers.get('set-cookie'); if (sc) ck = sc.split(';')[0]; const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = { html: t }; } return { s: r.status, j }; }; }
+function client() { let ck = ''; const call = async (m, p, b, raw) => { const r = await fetch(BASE + p, { method: m, headers: { ...(m === 'GET' ? {} : { 'Content-Type': 'application/json' }), cookie: ck }, body: m === 'GET' ? undefined : (raw || JSON.stringify(b || {})) }); const sc = r.headers.get('set-cookie'); if (sc) ck = sc.split(';')[0]; call.cookie = ck; const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = { html: t }; } return { s: r.status, j }; }; call.cookie = ''; return call; }
 const mock = (p, b) => fetch(MOCK + p, { method: 'POST', body: JSON.stringify(b) });
 const hook = async (c, ev, data, sig) => { const raw = JSON.stringify({ event: ev, data }); return c('POST', '/api/paystack/webhook', null, raw).then(r => r); };
 async function signedHook(ev, data, goodSig = true) { const raw = JSON.stringify({ event: ev, data }); const sig = goodSig ? crypto.createHmac('sha512', KEY).update(raw).digest('hex') : 'bad'; const r = await fetch(BASE + '/api/paystack/webhook', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-paystack-signature': sig }, body: raw }); return { s: r.status, j: await r.json() }; }
@@ -20,7 +22,27 @@ async function modernSignedHook(ev, data, { offset = 0, multiple = false, goodSi
   return { s: r.status, j: await r.json() };
 }
 (async () => {
-  for (let i = 0; i < 50; i++) { try { await fetch(BASE + '/api/me'); await fetch(MOCK + '/_get'); break; } catch { await sleep(100); } }
+  async function waitForServer(url, kid, label, outputIndex) {
+    const deadline = Date.now() + 30000;
+    let lastError;
+    while (Date.now() < deadline) {
+      if (kid.exitCode !== null || kid.signalCode !== null) {
+        throw new Error(label + ' exited before becoming ready. ' + startupOutput[outputIndex]);
+      }
+      try {
+        await fetch(url, { signal: AbortSignal.timeout(1500) });
+        return;
+      } catch (e) {
+        lastError = e;
+        await sleep(150);
+      }
+    }
+    throw new Error(label + ' did not become ready within 30 seconds. ' + (lastError?.message || '') + '\\n' + startupOutput[outputIndex]);
+  }
+  await Promise.all([
+    waitForServer(BASE + '/api/me', kids[1], 'KlearWatt server', 1),
+    waitForServer(MOCK + '/_get', kids[0], 'Mock Paystack server', 0)
+  ]);
   const admin = client(), cu = client(), other = client();
   const homeResponse = await fetch(BASE + '/'); const homeHtml = await homeResponse.text();
   const heroImage = await fetch(BASE + '/images/before-after.jpg');
@@ -35,6 +57,7 @@ async function modernSignedHook(ev, data, { offset = 0, multiple = false, goodSi
   const trackingUrl = submittedQuote.j.tracking_url;
   const token = trackingUrl && new URL(trackingUrl).searchParams.get('t');
   ok(submittedQuote.s === 200 && submittedQuote.j.request_id && /^[A-Za-z0-9_-]{43}$/.test(token || ''), 'quote request returns a 256-bit private tracking link');
+  ok(submittedQuote.j.notification === 'not_configured', 'quote is saved and clearly reports when email alerts are not configured');
   const trackedQuote = token ? await quoteCustomer('GET', '/api/quote-tracking/' + token) : { s: 0, j: {} };
   ok(trackedQuote.s === 200 && trackedQuote.j.status === 'new' && trackedQuote.j.panel_count === 8, 'customer can view their own request status without an account');
   const lookedUpQuote = await quoteCustomer('POST', '/api/quote-tracking-lookup', { request_id: submittedQuote.j.request_id, phone: '+234 801 234 5678' });

@@ -27,11 +27,11 @@ Never interchange the WhatsApp and telephone numbers.
 
 ## 1. What is implemented
 
-- Customer registration / login, My Account (bookings, **Pay Now**, payment history, printable receipts) – `/account.html`
+- Customer registration / login, with homepage links to create an account or log in, My Account (bookings, **Pay Now**, payment history, printable receipts) – `/account.html`
 - Admin dashboard – `/admin.html` (editable prices, booking quotations, public residential/commercial quote requests, all transactions, manual cash/bank-transfer recording, re-check button)
 - Paystack: one-time payments, monthly subscriptions (weekly / every-two-weeks packages billed monthly), automatic verification via Paystack’s server API, timestamped `Paystack-Signature` verification plus legacy `x-paystack-signature` support, renewal / failed-renewal / cancel handling
 - Safety: secret key only in server environment; amount always read from the database; booking is “paid” only after Paystack confirms success with matching amount and NGN; unique references, atomic updates and webhook de-duplication stop double processing
-- Prices are **not** pre-filled. Set them in Admin. A customer’s Pay Now button appears only when a price exists.
+- Prices are **not** pre-filled. Set them in Admin. A customer’s Pay Now button appears only when a price exists. The homepage explains the recurring plan fit and compares the monthly plans with separate visits using the published per-panel/minimum-visit guide.
 - 92 automated tests (`npm test`) against a mock Paystack: successful, failed and cancelled payments; tampered amounts; duplicate processing; webhook signatures and replay protection; subscriptions (creation, renewal, failed renewal and customer cancellation); manual payments; quote tracking; customer-data privacy; and access control.  
   They prove the application logic; they do **not** charge a real card or verify the live Paystack account.
 
@@ -66,7 +66,7 @@ Use the **Test Secret Key** (`'sk' + '_' + 'test' + '_...'`) first. Live keys (`
 | `ADMIN_EMAIL` | Yes | The email you will use to log into `/admin.html` |
 | `ADMIN_PASSWORD` | Yes | A strong password for the admin account |
 | `DB_PATH` | Recommended | Path on the **persistent volume**: `/data/data.db` (the database file is `data.db` on the `/data` volume) |
-| `TRUST_PROXY_HOPS` | Optional | Number of reverse-proxy hops in front of the app (default `1`, which is correct on Railway). Used to find the real client IP for rate limiting. Set `0` only if the app is reached directly. |
+| `TRUST_PROXY_HOPS` | Optional | Number of reverse-proxy hops in front of the app (default `1`, which is correct on Railway). Used to find the real client IP for rate limiting. Set `0` only if the app is reached directly. |\n| `RESEND_API_KEY` | Optional, for quote alerts | API key from Resend. Keep it only in Railway Variables; never put it in browser code. |\n| `QUOTE_ALERT_EMAIL` | Optional, for quote alerts | Email address that should receive new quotation alerts (defaults to `ADMIN_EMAIL`). |\n| `QUOTE_ALERT_FROM` | Optional, for quote alerts | Verified sender address in Resend, e.g. `KlearWatt Solar Care <alerts@your-verified-domain>`. |
 | `PORT` | Optional | Host sets this automatically (Railway, Render, etc.). Default 3000 for local. |
 
 On the host, open **Environment Variables** (or Variables) and add the ones above.  
@@ -125,7 +125,7 @@ Start command: `node server.js`
 
 ## Quotation requests
 
-The public website includes a residential/commercial quotation form. Requests are stored in the database and visible only to the administrator at `/admin.html`. The admin can review site details, enter a proposed quote and update the request status (new, reviewing, quoted, accepted, declined). The form does not automatically send an email or WhatsApp message; the business contacts the customer using the details supplied. A quotation request is not a confirmed booking and does not create a payment. Large commercial installations and solar farms should be assessed and quoted individually.
+The public website includes a residential/commercial quotation form. Requests are stored in the database and visible only to the administrator at `/admin.html`. The admin can review site details, enter a proposed quote and update the request status (new, reviewing, quoted, accepted, declined). The form saves each request first, then attempts an email alert through Resend when `RESEND_API_KEY`, `QUOTE_ALERT_EMAIL` (or `ADMIN_EMAIL`) and `QUOTE_ALERT_FROM` are configured. If these settings are absent or the email provider fails, the quote remains saved and the API reports that the alert was not sent. Configure and test these variables before relying on email notifications. No WhatsApp Business API alert is configured. A quotation request is not a confirmed booking and does not create a payment. Large commercial installations and solar farms should be assessed and quoted individually.
 
 ## Honest limits
 
