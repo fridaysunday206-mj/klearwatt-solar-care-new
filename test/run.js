@@ -10,7 +10,7 @@ kids.forEach((kid, i) => { kid.stdout.on('data', d => startupOutput[i] += d); ki
 let pass = 0, fail = 0;
 const ok = (c, name) => { c ? pass++ : fail++; console.log((c ? '  PASS ' : '  FAIL ') + name); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-function client() { let ck = ''; return async (m, p, b, raw) => { const r = await fetch(BASE + p, { method: m, headers: { ...(m === 'GET' ? {} : { 'Content-Type': 'application/json' }), cookie: ck }, body: m === 'GET' ? undefined : (raw || JSON.stringify(b || {})) }); const sc = r.headers.get('set-cookie'); if (sc) ck = sc.split(';')[0]; const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = { html: t }; } return { s: r.status, j }; }; }
+function client() { let ck = ''; const call = async (m, p, b, raw) => { const r = await fetch(BASE + p, { method: m, headers: { ...(m === 'GET' ? {} : { 'Content-Type': 'application/json' }), cookie: ck }, body: m === 'GET' ? undefined : (raw || JSON.stringify(b || {})) }); const sc = r.headers.get('set-cookie'); if (sc) ck = sc.split(';')[0]; call.cookie = ck; const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = { html: t }; } return { s: r.status, j }; }; call.cookie = ''; return call; }
 const mock = (p, b) => fetch(MOCK + p, { method: 'POST', body: JSON.stringify(b) });
 const hook = async (c, ev, data, sig) => { const raw = JSON.stringify({ event: ev, data }); return c('POST', '/api/paystack/webhook', null, raw).then(r => r); };
 async function signedHook(ev, data, goodSig = true) { const raw = JSON.stringify({ event: ev, data }); const sig = goodSig ? crypto.createHmac('sha512', KEY).update(raw).digest('hex') : 'bad'; const r = await fetch(BASE + '/api/paystack/webhook', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-paystack-signature': sig }, body: raw }); return { s: r.status, j: await r.json() }; }
@@ -204,7 +204,7 @@ async function modernSignedHook(ev, data, { offset = 0, multiple = false, goodSi
   ok((await cu('GET', '/api/bookings/' + b1.id + '/photos')).j.length === 2, 'customer can list photos attached to own booking');
   ok((await other('GET', '/api/bookings/' + b1.id + '/photos')).s === 404, 'another customer cannot list someone else\'s job photos');
   ok((await other('GET', '/api/job-photos/' + photoBefore.j.photo_id)).s === 404, 'another customer cannot view someone else\'s photo');
-  const customerImageResponse = await fetch(BASE + '/api/job-photos/' + photoBefore.j.photo_id, { headers: { cookie: (await cu('GET', '/api/me')).s === 200 ? (cu.cookie || '') : '' } });
+  const customerImageResponse = await fetch(BASE + '/api/job-photos/' + photoBefore.j.photo_id, { headers: { cookie: cu.cookie } });
   const customerImageBytes = await customerImageResponse.arrayBuffer();
   ok(customerImageResponse.status === 200 && customerImageResponse.headers.get('content-type') === 'image/jpeg' && customerImageBytes.byteLength === 4, 'customer photo endpoint returns the stored image bytes with the correct image content type');
   ok((await cu('POST', '/api/admin/bookings/' + b1.id + '/photos', { phase: 'before', data: photoData })).s === 403, 'customer cannot upload job photos');
