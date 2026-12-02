@@ -4,7 +4,9 @@ const { spawn } = require('node:child_process'), crypto = require('node:crypto')
 const P = 4555, M = 4556, KEY = 'sk' + '_test_dummy_key_for_tests', WEBHOOK_KEY = 'whsec' + '_dummy_webhook_secret_for_tests', BASE = `http://localhost:${P}`, MOCK = `http://localhost:${M}`;
 const db = path.join(os.tmpdir(), 'kw-test-' + Date.now() + '.db');
 const env = { ...process.env, PORT: P, MOCK_PORT: M, DB_PATH: db, PAYSTACK_BASE_URL: MOCK, PAYSTACK_SECRET_KEY: KEY, PAYSTACK_WEBHOOK_SECRET: WEBHOOK_KEY, SESSION_SECRET: 'x'.repeat(32), ADMIN_EMAIL: 'admin@test.ng', ADMIN_PASSWORD: 'adminpass123', APP_URL: BASE };
-const kids = [spawn('node', [path.join(__dirname, 'mock-paystack.js')], { env }), spawn('node', [path.join(__dirname, '..', 'server.js')], { env, stdio: 'ignore' })];
+const kids = [spawn('node', [path.join(__dirname, 'mock-paystack.js')], { env, stdio: ['ignore', 'pipe', 'pipe'] }), spawn('node', [path.join(__dirname, '..', 'server.js')], { env, stdio: ['ignore', 'pipe', 'pipe'] })];
+const startupOutput = kids.map(() => '');
+kids.forEach((kid, i) => { kid.stdout.on('data', d => startupOutput[i] += d); kid.stderr.on('data', d => startupOutput[i] += d); });
 let pass = 0, fail = 0;
 const ok = (c, name) => { c ? pass++ : fail++; console.log((c ? '  PASS ' : '  FAIL ') + name); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -20,7 +22,27 @@ async function modernSignedHook(ev, data, { offset = 0, multiple = false, goodSi
   return { s: r.status, j: await r.json() };
 }
 (async () => {
-  for (let i = 0; i < 50; i++) { try { await fetch(BASE + '/api/me'); await fetch(MOCK + '/_get'); break; } catch { await sleep(100); } }
+  async function waitForServer(url, kid, label, outputIndex) {
+    const deadline = Date.now() + 30000;
+    let lastError;
+    while (Date.now() < deadline) {
+      if (kid.exitCode !== null || kid.signalCode !== null) {
+        throw new Error(label + ' exited before becoming ready. ' + startupOutput[outputIndex]);
+      }
+      try {
+        await fetch(url, { signal: AbortSignal.timeout(1500) });
+        return;
+      } catch (e) {
+        lastError = e;
+        await sleep(150);
+      }
+    }
+    throw new Error(label + ' did not become ready within 30 seconds. ' + (lastError?.message || '') + '\\n' + startupOutput[outputIndex]);
+  }
+  await Promise.all([
+    waitForServer(BASE + '/api/me', kids[1], 'KlearWatt server', 1),
+    waitForServer(MOCK + '/_get', kids[0], 'Mock Paystack server', 0)
+  ]);
   const admin = client(), cu = client(), other = client();
   const homeResponse = await fetch(BASE + '/'); const homeHtml = await homeResponse.text();
   const heroImage = await fetch(BASE + '/images/before-after.jpg');
