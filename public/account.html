@@ -43,8 +43,10 @@ async function load(){
    const photos=await api('/api/bookings/'+b.id+'/photos');
    const card=document.querySelector(`[data-booking="${b.id}"]`);
    if(card&&photos.length){
-    const gallery=document.createElement('div');gallery.style.cssText='display:flex;gap:8px;flex-wrap:wrap;width:100%;margin-top:10px';
-    gallery.innerHTML=photos.map(p=>`<figure style="margin:0;width:min(46%,220px)"><img src="/api/job-photos/${p.id}" alt="${p.phase==='before'?'Before cleaning':'After cleaning'}" loading="lazy" style="width:100%;border-radius:8px;display:block"><figcaption class="muted small">${p.phase==='before'?'Before cleaning':'After cleaning'} · ${dateOnly(p.uploaded_at)}</figcaption></figure>`).join('');
+    const gallery=document.createElement('div');
+    gallery.className='job-photo-gallery';
+    gallery.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px;width:100%;flex:0 0 100%;margin-top:12px';
+    gallery.innerHTML=photos.map(p=>`<figure style="margin:0;min-width:0"><img src="/api/job-photos/${p.id}" alt="${p.phase==='before'?'Before cleaning':'After cleaning'}" loading="lazy" style="width:100%;height:auto;max-height:240px;object-fit:contain;background:#f4f6f5;border-radius:8px;display:block" onerror="this.hidden=true;this.nextElementSibling.textContent='Photo could not be displayed. Please contact KlearWatt.'"><figcaption class="muted small" style="padding-top:6px;font-weight:600">${p.phase==='before'?'Before cleaning':'After cleaning'} · ${dateOnly(p.uploaded_at)}</figcaption></figure>`).join('');
     card.appendChild(gallery);
    }
   }catch(e){/* Photo history is optional; booking details remain available. */}
