@@ -246,7 +246,8 @@ route('POST', '/api/quote-requests', null, async c => {
   const token = crypto.randomBytes(32).toString('base64url');
   const id = db.prepare(`INSERT INTO quote_requests(customer_type,name,phone,email,organisation,site_type,panel_count,mounting,access,address,frequency,preferred_date,notes,created_at,updated_at,token_hash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .run(type, name, phone, str(d.email, 120).toLowerCase(), str(d.organisation, 120), str(d.site_type, 100), count, str(d.mounting, 60), str(d.access, 60), address, str(d.frequency, 60), optionalDate(d.preferred_date), str(d.notes, 1000), now(), now(), quoteTokenHash(token)).lastInsertRowid;
-  const alert = await notifyNewQuote(id, d);\n  return { ok: true, request_id: id, tracking_url: APP_URL + '/track-quote.html?t=' + token, message: 'Your quotation request has been received. Save your private tracking link to check its progress.', notification: alert.sent ? 'sent' : alert.configured ? 'failed' : 'not_configured' };
+  const alert = await notifyNewQuote(id, d);
+  return { ok: true, request_id: id, tracking_url: APP_URL + '/track-quote.html?t=' + token, message: 'Your quotation request has been received. Save your private tracking link to check its progress.', notification: alert.sent ? 'sent' : alert.configured ? 'failed' : 'not_configured' };
 });
 
 // A high-entropy private link lets a customer check their own quotation without creating an account.
