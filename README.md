@@ -32,7 +32,7 @@ Never interchange the WhatsApp and telephone numbers.
 - Paystack: one-time payments, monthly subscriptions (weekly / every-two-weeks packages billed monthly), automatic verification via Paystack’s server API, timestamped `Paystack-Signature` verification plus legacy `x-paystack-signature` support, renewal / failed-renewal / cancel handling
 - Safety: secret key only in server environment; amount always read from the database; booking is “paid” only after Paystack confirms success with matching amount and NGN; unique references, atomic updates and webhook de-duplication stop double processing
 - Prices are **not** pre-filled. Set them in Admin. A customer’s Pay Now button appears only when a price exists.
-- 83 automated tests (`npm test`) against a mock Paystack: successful, failed and cancelled payments; tampered amounts; duplicate processing; webhook signatures and replay protection; subscriptions (creation, renewal, failed renewal and customer cancellation); manual payments; quote tracking; customer-data privacy; and access control.  
+- 92 automated tests (`npm test`) against a mock Paystack: successful, failed and cancelled payments; tampered amounts; duplicate processing; webhook signatures and replay protection; subscriptions (creation, renewal, failed renewal and customer cancellation); manual payments; quote tracking; customer-data privacy; and access control.  
   They prove the application logic; they do **not** charge a real card or verify the live Paystack account.
 
 ---
@@ -65,7 +65,8 @@ Use the **Test Secret Key** (`'sk' + '_' + 'test' + '_...'`) first. Live keys (`
 | `APP_URL` | Yes | Your live website URL with https, **no trailing slash** (e.g. `https://klearwatt.up.railway.app`) |
 | `ADMIN_EMAIL` | Yes | The email you will use to log into `/admin.html` |
 | `ADMIN_PASSWORD` | Yes | A strong password for the admin account |
-| `DB_PATH` | Recommended | Path on the **persistent volume**, e.g. `/data/klearwatt.db` |
+| `DB_PATH` | Recommended | Path on the **persistent volume**: `/data/data.db` (the database file is `data.db` on the `/data` volume) |
+| `TRUST_PROXY_HOPS` | Optional | Number of reverse-proxy hops in front of the app (default `1`, which is correct on Railway). Used to find the real client IP for rate limiting. Set `0` only if the app is reached directly. |
 | `PORT` | Optional | Host sets this automatically (Railway, Render, etc.). Default 3000 for local. |
 
 On the host, open **Environment Variables** (or Variables) and add the ones above.  
@@ -88,12 +89,12 @@ Start command: `node server.js`
 4. In Railway choose **New Project → Deploy from GitHub Repo**, connect GitHub when asked, and select the KlearWatt repository.
 5. Railway detects Node.js from `package.json`. This project requests Node.js `>=22.13`. No build command or dependency installation is needed. Set the Start Command to `npm start` (or `node server.js`).
 6. Before the first deployment, open the service's **Variables** tab and add the variables in section 4, including `ADMIN_EMAIL` and `ADMIN_PASSWORD`. The admin account is created at first startup, so set these before the first run. If you change the admin email/password later, the existing admin account is not automatically reset. Initially use Paystack **test** credentials.
-7. Add a Railway **Volume** to this same service and set its mount path to `/data`. Set `DB_PATH=/data/klearwatt.db`. This is essential: the SQLite database must be on the persistent volume, not the temporary application filesystem.
+7. Add a Railway **Volume** to this same service and set its mount path to `/data`. Set `DB_PATH=/data/data.db`. This is essential: the SQLite database must be on the persistent volume, not the temporary application filesystem.
 8. Under the service's **Settings → Networking**, generate a public domain. Set `APP_URL` to that full `https://...` domain with no trailing slash, then review and deploy the staged changes.
 9. In Paystack Test-mode webhook settings, set the URL to `https://YOUR-RAILWAY-DOMAIN/api/paystack/webhook`. Add the matching Test-mode webhook signing secret as `PAYSTACK_WEBHOOK_SECRET` in Railway and redeploy if you change it.
 10. Open `/account.html` and log in with the admin email/password you configured, then open `/admin.html` and confirm the dashboard says **TEST MODE**. Register a separate test customer in another browser/private window to test customer bookings.
 
-**Persistent database note:** Railway volumes are mounted at the absolute path you choose. If you mount at `/data`, the database path must be `/data/klearwatt.db`. Without a volume, the database file can be lost when the service is redeployed. See Railway's [Volumes guide](https://docs.railway.com/volumes), [Services guide](https://docs.railway.com/services), and [Variables guide](https://docs.railway.com/variables).
+**Persistent database note:** Railway volumes are mounted at the absolute path you choose. If you mount at `/data`, the database path must be `/data/data.db`. Without a volume, the database file can be lost when the service is redeployed. See Railway's [Volumes guide](https://docs.railway.com/volumes), [Services guide](https://docs.railway.com/services), and [Variables guide](https://docs.railway.com/variables).
 
 ---
 
@@ -128,7 +129,7 @@ The public website includes a residential/commercial quotation form. Requests ar
 
 ## Honest limits
 
-- Subscription cancellation is done in the Paystack Dashboard (Customers → Subscriptions); the site records the cancel event.
+- Customers can cancel their monthly subscription in My Account (the request is sent to Paystack and the site records the result). Subscriptions created before this feature was added have no cancellation token, so customers see a message asking them to contact KlearWatt, and the cancellation must be handled manually in the Paystack Dashboard (Customers → Subscriptions).
 - Paystack sends renewals to a card on file; weekly/biweekly visits are billed as one monthly amount, not per visit.
 - Password reset by email is not included (no email service). The admin can’t reset passwords from the UI yet.
 - Automated tests use a simulated Paystack only. Real card tests must be done by you in Paystack test mode (section 6) before taking customer money.
@@ -150,7 +151,7 @@ klearwatt-solar-care/
 │   └── images/
 │       └── before-after.jpg   # Photo-style illustrative multi-panel before/after visual
 ├── test/
-│   ├── run.js             # 70 automated tests
+│   ├── run.js             # 92 automated tests
 │   └── mock-paystack.js
 └── README.md
 ```
@@ -164,7 +165,7 @@ cp .env.example .env
 # edit .env with your test keys
 node server.js
 # open http://localhost:3000
-npm test   # runs the 70 automated tests
+npm test   # runs the 92 automated tests
 ```
 
 ---
@@ -187,5 +188,5 @@ npm test   # runs the 70 automated tests
 - [x] Telephone 07087942034 used only for Call buttons and tel: links
 - [x] Service area correctly described as Karu LGA + listed communities
 - [x] Cartoon illustration removed and replaced with multi-panel before/after visual
-- [x] 70 automated tests pass against the local mock Paystack
+- [x] 92 automated tests pass against the local mock Paystack
 - [x] Project files prepared for GitHub + Railway (subject to owner’s account setup, Paystack credentials and volume configuration)

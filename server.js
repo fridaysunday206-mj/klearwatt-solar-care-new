@@ -51,12 +51,32 @@ function userFrom(req) {
   return db.prepare('SELECT id,name,email,phone,role FROM users WHERE id=?').get(+uid) || null;
 }
 const hits = new Map();
-function limit(req) { const ip = req.socket.remoteAddress, t = Date.now(); let h = hits.get(ip); if (!h || h.r < t) h = { n: 0, r: t + 9e5 }; if (++h.n > 20) throw new HttpError(429, 'Too many attempts. Try again in 15 minutes.'); hits.set(ip, h); }
+// Railway's proxy appends the address it received each request from to X-Forwarded-For. Taking the entry that many hops from the right
+// uses that proxy-written address, so a visitor cannot choose it. Set TRUST_PROXY_HOPS=0 only when no proxy sits in front of the app.
+const TRUST_HOPS = /^\d+$/.test(E('TRUST_PROXY_HOPS')) ? Number(E('TRUST_PROXY_HOPS')) : 1;
+function clientIp(req) {
+  const socketIp = req.socket.remoteAddress || 'unknown';
+  if (TRUST_HOPS === 0) return socketIp;
+  const chain = String(req.headers['x-forwarded-for'] || '').split(',').map(s => s.trim()).filter(Boolean);
+  return chain.length >= TRUST_HOPS ? chain[chain.length - TRUST_HOPS] : socketIp;
+}
+// Remove expired rate-limit windows (at most once a minute) so the maps cannot grow without bound.
+let lastSweep = 0;
+function sweepHits(t) {
+  if (t - lastSweep < 6e4) return;
+  lastSweep = t;
+  for (const m of [hits, quoteLookupHits]) for (const [k, h] of m) if (h.r < t) m.delete(k);
+}
+function limit(req) { const ip = clientIp(req), t = Date.now(); sweepHits(t); let h = hits.get(ip); if (!h || h.r < t) h = { n: 0, r: t + 9e5 }; if (++h.n > 20) throw new HttpError(429, 'Too many attempts. Try again in 15 minutes.'); hits.set(ip, h); }
 
 class HttpError extends Error { constructor(code, msg) { super(msg); this.code = code; } }
 const toKobo = n => { const v = Math.round(Number(n) * 100); if (!Number.isFinite(v) || v <= 0 || v > 1e11) throw new HttpError(400, 'Enter a valid amount in naira'); return v; };
 const str = (v, max = 300) => String(v == null ? '' : v).trim().slice(0, max);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// Date fields are optional, but when given they must be a real calendar date in YYYY-MM-DD form.
+const isIsoDate = v => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v); if (!m) return false; const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])); return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3]; };
+const optionalDate = v => { const s = str(v, 20); if (s && !isIsoDate(s)) throw new HttpError(400, 'Enter the preferred date as a real calendar date in the form YYYY-MM-DD.'); return s; };
 
 // ---------- Paystack ----------
 async function ps(method, p, body) {
@@ -192,7 +212,7 @@ route('POST', '/api/quote-requests', null, c => {
   if (count != null && (!Number.isInteger(count) || count < 1 || count > 10000000)) throw new HttpError(400, 'Enter a valid panel count.');
   const token = crypto.randomBytes(32).toString('base64url');
   const id = db.prepare(`INSERT INTO quote_requests(customer_type,name,phone,email,organisation,site_type,panel_count,mounting,access,address,frequency,preferred_date,notes,created_at,updated_at,token_hash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .run(type, name, phone, str(d.email, 120).toLowerCase(), str(d.organisation, 120), str(d.site_type, 100), count, str(d.mounting, 60), str(d.access, 60), address, str(d.frequency, 60), str(d.preferred_date, 20), str(d.notes, 1000), now(), now(), quoteTokenHash(token)).lastInsertRowid;
+    .run(type, name, phone, str(d.email, 120).toLowerCase(), str(d.organisation, 120), str(d.site_type, 100), count, str(d.mounting, 60), str(d.access, 60), address, str(d.frequency, 60), optionalDate(d.preferred_date), str(d.notes, 1000), now(), now(), quoteTokenHash(token)).lastInsertRowid;
   return { ok: true, request_id: id, tracking_url: APP_URL + '/track-quote.html?t=' + token, message: 'Your quotation request has been received. Save your private tracking link to check its progress.' };
 });
 
@@ -212,7 +232,7 @@ route('GET', '/api/quote-tracking/:token', null, c => {
 // Return only customer-facing fields; never expose the phone, email, address or internal notes.
 const quoteLookupHits = new Map();
 function limitQuoteLookup(req) {
-  const ip = req.socket.remoteAddress || 'unknown', t = Date.now();
+  const ip = clientIp(req), t = Date.now(); sweepHits(t);
   let h = quoteLookupHits.get(ip);
   if (!h || h.r < t) h = { n: 0, r: t + 9e5 };
   if (++h.n > 5) throw new HttpError(429, 'Too many lookup attempts. Please try again in 15 minutes.');
@@ -244,7 +264,7 @@ route('POST', '/api/bookings', 'user', c => {
   const address = str(c.data.address, 200); if (!address) throw new HttpError(400, 'Address is required');
   const panels = Math.max(0, parseInt(c.data.panels, 10) || 0) || null;
   const amount = pk.kind === 'one_time' ? pk.price_kobo : null; // default from admin price if set; admin may quote per job
-  const id = db.prepare('INSERT INTO bookings(user_id,package_id,address,panels,pref_date,access,notes,amount_kobo,created_at) VALUES(?,?,?,?,?,?,?,?,?)').run(c.u.id, pk.id, address, panels, str(c.data.date, 20), str(c.data.access, 40), str(c.data.notes, 600), amount, now()).lastInsertRowid;
+  const id = db.prepare('INSERT INTO bookings(user_id,package_id,address,panels,pref_date,access,notes,amount_kobo,created_at) VALUES(?,?,?,?,?,?,?,?,?)').run(c.u.id, pk.id, address, panels, optionalDate(c.data.date), str(c.data.access, 40), str(c.data.notes, 600), amount, now()).lastInsertRowid;
   if (!c.u.phone && c.data.phone) db.prepare('UPDATE users SET phone=? WHERE id=?').run(str(c.data.phone, 30), c.u.id);
   return shapeBooking(db.prepare(BK + ' WHERE b.id=?').get(id));
 });

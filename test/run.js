@@ -152,6 +152,22 @@ async function modernSignedHook(ev, data, { offset = 0, multiple = false, goodSi
   const sum = (await admin('GET', '/api/admin/summary')).j; ok(sum.collected_kobo > 0 && sum.test_mode === true, 'admin summary and test-mode flag work');
   ok((await admin('GET', '/api/admin/payments')).j.length >= 8, 'admin sees all transactions');
 
+  console.log('Rate limiting behind the proxy and date validation');
+  // Each X-Forwarded-For chain ends with the address the proxy saw. Earlier entries are client-supplied and must not change the bucket.
+  const loginVia = (realIp, claimed) => fetch(BASE + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': claimed + ', ' + realIp }, body: JSON.stringify({ email: 'nobody@test.ng', password: 'wrong-password' }) });
+  const spoofStatuses = [];
+  for (let i = 0; i < 20; i++) spoofStatuses.push((await loginVia('198.51.100.7', '10.0.0.' + i)).status);
+  ok(spoofStatuses.every(s => s === 401), 'twenty attempts from one real client are allowed, each claiming a different earlier address');
+  ok((await loginVia('198.51.100.7', '203.0.113.99')).status === 429, 'a spoofed X-Forwarded-For cannot reset the limit for the real client');
+  ok((await loginVia('198.51.100.8', '10.0.0.1')).status === 401, 'a different real client has its own limit');
+  const quoteWithDate = date => fetch(BASE + '/api/quote-requests', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.20' }, body: JSON.stringify({ customer_type: 'residential', name: 'Date Tester', phone: '08011112222', address: 'Karu LGA', preferred_date: date }) });
+  ok((await quoteWithDate('2026-02-30')).status === 400, 'quotation with an impossible date is rejected');
+  ok((await quoteWithDate('next Friday')).status === 400, 'quotation with a free-text date is rejected');
+  ok((await quoteWithDate('2026-12-05')).status === 200, 'quotation with a valid calendar date is accepted');
+  const badBooking = await cu('POST', '/api/bookings', { plan: 'One-time cleaning', address: 'Masaka', date: '2026-02-30' });
+  ok(badBooking.s === 400 && /YYYY-MM-DD/.test(badBooking.j.error || ''), 'booking with an impossible date is rejected with a clear message');
+  ok((await cu('POST', '/api/bookings', { plan: 'One-time cleaning', address: 'Masaka', date: '05/12/2026' })).s === 400, 'booking with a non-ISO date is rejected');
+  ok((await cu('POST', '/api/bookings', { plan: 'One-time cleaning', address: 'Masaka', date: '' })).s === 200, 'booking without a date is still accepted');
   console.log('Booking dates and job photographs');
   const dated = await cu('POST', '/api/bookings', { plan: 'One-time cleaning', address: 'Masaka', date: '2026-12-05' });
   ok(dated.s === 200 && dated.j.pref_date === '2026-12-05' && (await cu('GET', '/api/bookings')).j.find(b => b.id === dated.j.id).pref_date === '2026-12-05', 'requested calendar date is saved and returned unchanged');
