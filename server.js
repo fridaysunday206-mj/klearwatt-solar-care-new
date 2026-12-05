@@ -393,6 +393,13 @@ route('GET', '/api/admin/summary', 'admin', () => ({
   bookings: db.prepare('SELECT COUNT(*) n FROM bookings').get().n, customers: db.prepare("SELECT COUNT(*) n FROM users WHERE role='customer'").get().n,
   paystack_configured: !!E('PAYSTACK_SECRET_KEY'), test_mode: E('PAYSTACK_SECRET_KEY').startsWith('sk' + '_' + 'test' + '_'),
 }));
+route('GET', '/api/admin/customers', 'admin', () => db.prepare(`SELECT u.id,u.name,u.email,u.phone,u.created_at,
+  (SELECT COUNT(*) FROM bookings b WHERE b.user_id=u.id) bookings,
+  (SELECT COUNT(*) FROM bookings b WHERE b.user_id=u.id AND b.status IN ('requested','confirmed')) open_jobs,
+  (SELECT COUNT(*) FROM bookings b WHERE b.user_id=u.id AND b.status='completed') completed_jobs,
+  (SELECT COALESCE(SUM(y.amount_kobo),0) FROM payments y WHERE y.user_id=u.id AND y.status='success') paid_kobo,
+  (SELECT MAX(b.created_at) FROM bookings b WHERE b.user_id=u.id) last_booking
+  FROM users u WHERE u.role='customer' ORDER BY COALESCE((SELECT MAX(b.created_at) FROM bookings b WHERE b.user_id=u.id), u.created_at) DESC LIMIT 500`).all());
 route('GET', '/api/admin/settings', 'admin', () => getSettings());
 route('PUT', '/api/admin/settings', 'admin', c => {
   const cur = getSettings(), next = {};

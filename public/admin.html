@@ -21,6 +21,8 @@
  <div class="box"><div class="row"><div class="field"><label for="mb">Booking</label><select id="mb"></select></div><div class="field"><label for="ma">Amount (₦)</label><input id="ma" type="number" min="1" step="0.01"></div><div class="field"><label for="mm">Method</label><select id="mm"><option value="cash">Cash</option><option value="bank_transfer">Bank transfer</option></select></div></div>
  <div class="row"><div class="field"><label for="mr">Transfer/receipt reference (blocks duplicates)</label><input id="mr"></div><div class="field"><label for="mn">Note</label><input id="mn"></div><button class="btn dark" id="mgo" type="button">Record payment</button></div></div>
  <h2>All transactions</h2><div class="box tw" id="txs"></div>
+ <h2>Customers</h2><p class="muted small">Everyone who has created an account, with their bookings and payments. Use the search box to find a customer by name, phone or email.</p>
+ <div class="box"><div class="field"><label for="custSearch">Search customers</label><input id="custSearch" type="search" placeholder="Name, phone or email"></div><div class="tw" id="custTable"></div></div>
  <h2>Business settings</h2><p class="muted small">These details appear on customer receipts. The receipt footer is optional.</p>
  <div class="box"><div class="row"><div class="field"><label for="sName">Business name</label><input id="sName" maxlength="80"></div><div class="field"><label for="sTag">Tagline</label><input id="sTag" maxlength="80"></div></div>
  <div class="row"><div class="field"><label for="sPhone">Phone (calls)</label><input id="sPhone" inputmode="tel" maxlength="20"></div><div class="field"><label for="sWa">WhatsApp number</label><input id="sWa" inputmode="tel" maxlength="20"></div></div>
@@ -43,6 +45,7 @@ async function load(){
  $('photoBooking').innerHTML=bk.map(b=>`<option value="${b.id}">#${b.id} ${esc(b.customer)} - ${esc(b.plan)}</option>`).join('');
  await loadJobPhotos();
  await loadSettings();
+ await loadCustomers();
  $('txs').innerHTML=tx.length?`<table><tr><th>Date</th><th>Customer</th><th>Service</th><th>Amount</th><th>Method</th><th>Status</th><th>Reference</th><th>Receipt</th><th></th></tr>${tx.map(p=>`<tr><td>${when(p.paid_at||p.created_at)}</td><td>${esc(p.customer||'')}</td><td>${esc(p.plan||'')}</td><td>${naira(p.amount_kobo)}</td><td>${esc(p.method.replace('_',' '))}</td><td>${pill(p.status)}${p.note?`<br><span class="muted small">${esc(p.note)}</span>`:''}</td><td class="small">${esc(p.reference)}</td><td>${p.status==='success'?`<a href="/api/payments/${p.id}/receipt" target="_blank" rel="noopener"><u>${esc(p.receipt_no)}</u></a>`:''}</td><td>${p.method==='paystack'&&['pending','flagged','failed','cancelled'].includes(p.status)?`<button class="btn sm" data-ver="${esc(p.reference)}">Re-check</button>`:''}</td></tr>`).join('')}</table>`:'<span class="muted">No transactions yet.</span>';
 }
 const run=async f=>{try{await f();show('flash','Saved.','ok');await load();}catch(e){show('flash',e.message,'err');}};
@@ -81,6 +84,11 @@ document.addEventListener('click',e=>{const d=e.target.dataset;if(!d)return;
  if(d.plan)run(()=>api(`/api/admin/packages/${d.plan}/sync-plan`,'POST'));
  if(d.bsave){const q=document.querySelector(`[data-q="${d.bsave}"]`);const b={status:document.querySelector(`[data-s="${d.bsave}"]`).value};if(q)b.amount_naira=q.value;run(()=>api('/api/admin/bookings/'+d.bsave,'PATCH',b));}
  if(d.ver)run(()=>api(`/api/admin/payments/${encodeURIComponent(d.ver)}/verify`,'POST'));});
+let custRows=[];
+function drawCustomers(){const q=$('custSearch').value.trim().toLowerCase();const rows=custRows.filter(c=>!q||[c.name,c.phone,c.email].join(' ').toLowerCase().includes(q));
+ $('custTable').innerHTML=rows.length?`<table><tr><th>Customer</th><th>Contact</th><th>Bookings</th><th>Open jobs</th><th>Completed</th><th>Paid (₦)</th><th>Last booking</th></tr>${rows.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.phone||'')}<br><span class="muted small">${esc(c.email)}</span></td><td>${c.bookings}</td><td>${c.open_jobs}</td><td>${c.completed_jobs}</td><td>${naira(c.paid_kobo)}</td><td>${c.last_booking?when(c.last_booking):'-'}</td></tr>`).join('')}</table>`:'<span class="muted">No customers found.</span>';}
+async function loadCustomers(){custRows=await api('/api/admin/customers');drawCustomers();}
+$('custSearch').addEventListener('input',drawCustomers);
 async function loadSettings(){const s=await api('/api/admin/settings');$('sName').value=s.business_name;$('sTag').value=s.tagline;$('sPhone').value=s.phone;$('sWa').value=s.whatsapp;$('sEmail').value=s.email;$('sArea').value=s.service_area;$('sFoot').value=s.receipt_footer;}
 $('sSave').onclick=()=>run(()=>api('/api/admin/settings','PUT',{business_name:$('sName').value,tagline:$('sTag').value,phone:$('sPhone').value,whatsapp:$('sWa').value,email:$('sEmail').value,service_area:$('sArea').value,receipt_footer:$('sFoot').value}));
 $('mgo').onclick=()=>run(async()=>{await api('/api/admin/payments/manual','POST',{booking_id:$('mb').value,amount_naira:$('ma').value,method:$('mm').value,reference:$('mr').value,note:$('mn').value});$('ma').value='';$('mr').value='';$('mn').value='';});

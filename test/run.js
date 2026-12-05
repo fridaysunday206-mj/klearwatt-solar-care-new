@@ -223,6 +223,11 @@ async function modernSignedHook(ev, data, { offset = 0, multiple = false, goodSi
   ok(rec2.s === 200 && rec2.j.html.includes('Thank you for choosing KlearWatt.') && rec2.j.html.includes('07087942034'), 'receipt uses the saved business settings');
   const lagosTime = new Date(hist[0].paid_at).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' });
   ok(rec2.j.html.includes(lagosTime), 'receipt shows the paid time in Lagos time');
+  console.log('Customer list');
+  const custs = await admin('GET', '/api/admin/customers');
+  ok(custs.s === 200 && Array.isArray(custs.j) && custs.j.length >= 1 && custs.j.every(c => !('pass' in c)), 'admin sees the customer list without password data');
+  ok(custs.j.some(c => c.bookings >= 1), 'customer list counts bookings');
+  ok((await cu('GET', '/api/admin/customers')).s === 403, 'customer cannot read the customer list');
   console.log('Secrets');
   const files = fs.readdirSync(path.join(__dirname, '..', 'public')).filter(f => fs.statSync(path.join(__dirname, '..', 'public', f)).isFile()).map(f => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8')).join('');
   ok(!files.includes('sk_') && !/PAYSTACK_SECRET|PAYSTACK_WEBHOOK_SECRET|whsec_/.test(files), 'no Paystack secret or secret-variable name in any public file');
