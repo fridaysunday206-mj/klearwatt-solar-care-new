@@ -264,6 +264,12 @@ async function modernSignedHook(ev, data, { offset = 0, multiple = false, goodSi
   ok(ratio(mutedHex, '#eaf2e7') >= 4.5 && ratio(eyebrowHex, '#eaf2e7') >= 4.5 && ratio('#137a42', '#ffffff') >= 4.5, 'muted text, section labels and the WhatsApp button meet 4.5:1 contrast');
   ok(homeHtml.includes('aria-label="Chat with KlearWatt Solar Care on WhatsApp"') && homeHtml.includes('wa.me/2349037885738?text='), 'floating WhatsApp button is labelled and keeps the right number');
   ok(homeHtml.includes('.nav>.btn{display:none}') && homeHtml.includes('width:44px;height:44px'), 'phones: duplicate header quote button hidden and menu button is 44px');
+  console.log('Service illustrations');
+  for (const name of ['residential', 'commercial']) {
+    const r = await fetch(BASE + '/images/' + name + '.svg'); const svg = await r.text();
+    ok(r.status === 200 && (r.headers.get('content-type') || '').startsWith('image/svg+xml') && svg.startsWith('<svg') && svg.trim().endsWith('</svg>') && !/<script|onload=/i.test(svg) && svg.length < 30000, name + ' illustration is served as a small, safe SVG');
+  }
+  ok(homeHtml.includes('alt="Illustration of a house with rooftop solar panels"') && homeHtml.includes('alt="Illustration of a commercial building with a rooftop solar array"'), 'service pictures are described as illustrations');
   console.log('Secrets');
   const files = fs.readdirSync(path.join(__dirname, '..', 'public')).filter(f => fs.statSync(path.join(__dirname, '..', 'public', f)).isFile()).map(f => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8')).join('');
   ok(!files.includes('sk_') && !/PAYSTACK_SECRET|PAYSTACK_WEBHOOK_SECRET|whsec_/.test(files), 'no Paystack secret or secret-variable name in any public file');
