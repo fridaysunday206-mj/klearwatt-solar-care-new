@@ -244,7 +244,7 @@ async function modernSignedHook(ev, data, { offset = 0, multiple = false, goodSi
   const repPrint = await cu('GET', `/api/bookings/${b1.id}/report/print`);
   ok(repPrint.s === 200 && repPrint.j.html.includes('1 December 2026') && repPrint.j.html.includes('Panels cleaned'), 'printable report shows the cleaning date without shifting it');
   console.log('Mobile contact bar');
-  ok(homeHtml.includes('class="mobile-bar"') && homeHtml.includes('tel:07087942034') && homeHtml.includes('wa.me/2349037885738'), 'mobile contact bar has the right call and WhatsApp numbers');
+  ok(homeHtml.includes('class="mobile-bar"') && homeHtml.includes('<nav class="mobile-bar" aria-label="Quick contact"><a href="tel:07087942034">Call</a><a class="quote" href="#quote">Get a quote</a></nav>') && homeHtml.includes('wa.me/2349037885738') && !homeHtml.includes('wa.me/2347087942034'), 'mobile bar has Call and Get a quote, and WhatsApp keeps the right number');
   console.log('Search visibility');
   const robots = await fetch(BASE + '/robots.txt'); const robotsTxt = await robots.text();
   ok(robots.status === 200 && robotsTxt.includes('Sitemap:') && robotsTxt.includes('Disallow: /api/'), 'robots.txt is served');
