@@ -31,6 +31,7 @@ db.exec('CREATE UNIQUE INDEX IF NOT EXISTS quote_requests_token_hash_idx ON quot
 
 // Business settings (editable by the admin). Defaults equal the details already shown on the site.
 db.exec('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT)');
+db.exec('CREATE TABLE IF NOT EXISTS service_reports(booking_id INTEGER PRIMARY KEY REFERENCES bookings(id) ON DELETE CASCADE, panels_cleaned INTEGER NOT NULL, cleaned_on TEXT NOT NULL, notes TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
 const SETTING_DEFAULTS = { business_name: 'KlearWatt Solar Care', tagline: 'Dust Off. Power On.', phone: '07087942034', whatsapp: '09037885738', email: 'fridaysunday206@gmail.com', service_area: 'Karu LGA, Nasarawa State', receipt_footer: '' };
 const SETTING_MAX = { business_name: 80, tagline: 80, phone: 20, whatsapp: 20, email: 120, service_area: 120, receipt_footer: 200 };
 function getSettings() { const s = { ...SETTING_DEFAULTS }; for (const r of db.prepare('SELECT key,value FROM settings').all()) if (r.key in s) s[r.key] = r.value; return s; }
@@ -393,6 +394,34 @@ route('GET', '/api/admin/summary', 'admin', () => ({
   bookings: db.prepare('SELECT COUNT(*) n FROM bookings').get().n, customers: db.prepare("SELECT COUNT(*) n FROM users WHERE role='customer'").get().n,
   paystack_configured: !!E('PAYSTACK_SECRET_KEY'), test_mode: E('PAYSTACK_SECRET_KEY').startsWith('sk' + '_' + 'test' + '_'),
 }));
+const reportFor = id => db.prepare('SELECT panels_cleaned,cleaned_on,notes,updated_at FROM service_reports WHERE booking_id=?').get(id) || null;
+route('GET', '/api/admin/bookings/:id/report', 'admin', c => ({ report: reportFor(+c.m[1]) }));
+route('PUT', '/api/admin/bookings/:id/report', 'admin', c => {
+  const b = db.prepare('SELECT id,status FROM bookings WHERE id=?').get(+c.m[1]);
+  if (!b) throw new HttpError(404, 'Booking not found');
+  if (b.status !== 'completed') throw new HttpError(409, 'Mark the booking as completed before adding a service report.');
+  const panels = Number(c.data.panels_cleaned);
+  if (!Number.isInteger(panels) || panels < 1 || panels > 5000) throw new HttpError(400, 'Enter the number of panels cleaned (1 or more).');
+  const on = str(c.data.cleaned_on, 20);
+  if (!isIsoDate(on)) throw new HttpError(400, 'Enter the cleaning date as a real calendar date in the form YYYY-MM-DD.');
+  const t = now();
+  db.prepare('INSERT INTO service_reports(booking_id,panels_cleaned,cleaned_on,notes,created_at,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(booking_id) DO UPDATE SET panels_cleaned=excluded.panels_cleaned,cleaned_on=excluded.cleaned_on,notes=excluded.notes,updated_at=excluded.updated_at').run(b.id, panels, on, str(c.data.notes, 1000), t, t);
+  return { report: reportFor(b.id) };
+});
+route('GET', '/api/bookings/:id/report', 'user', c => {
+  const b = db.prepare('SELECT id FROM bookings WHERE id=? AND user_id=?').get(+c.m[1], c.u.id);
+  if (!b) throw new HttpError(404, 'Booking not found');
+  return { report: reportFor(b.id) };
+});
+route('GET', '/api/bookings/:id/report/print', 'user', c => {
+  const b = db.prepare('SELECT b.id,b.address,b.user_id,p.name plan,u.name cname FROM bookings b JOIN packages p ON p.id=b.package_id JOIN users u ON u.id=b.user_id WHERE b.id=?').get(+c.m[1]);
+  const r = b && reportFor(b.id);
+  if (!b || !r || (b.user_id !== c.u.id && c.u.role !== 'admin')) throw new HttpError(404, 'Report not available');
+  const S = getSettings();
+  const day = new Date(r.cleaned_on + 'T00:00:00Z').toLocaleDateString('en-NG', { dateStyle: 'long', timeZone: 'UTC' });
+  const row = (k, v) => `<tr><td>${k}</td><td><b>${esc(v)}</b></td></tr>`;
+  return { html: `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Service report #${b.id}</title><style>body{font-family:Arial,sans-serif;max-width:640px;margin:24px auto;padding:0 16px;color:#222}h1{color:#17452f;margin:0 0 4px}.t{color:#555;font-size:14px}table{width:100%;border-collapse:collapse;margin:16px 0}td{padding:8px;border-bottom:1px solid #ddd;vertical-align:top}button{padding:10px 16px;margin-top:12px}@media print{button{display:none}}</style><h1>${esc(S.business_name)}</h1><div class="t">${esc(S.tagline)} · ${esc(S.service_area)} · WhatsApp: ${esc(S.whatsapp)} · Calls: ${esc(S.phone)} · Email: ${esc(S.email)}</div><h2>Service report</h2><table>${row('Customer', b.cname)}${row('Booking', '#' + b.id + ' · ' + b.plan)}${row('Address', b.address || '-')}${row('Date cleaned', day)}${row('Panels cleaned', String(r.panels_cleaned))}${r.notes ? row('Notes', r.notes) : ''}</table><button onclick="print()">Print / Save as PDF</button>` };
+});
 route('GET', '/api/admin/customers', 'admin', () => db.prepare(`SELECT u.id,u.name,u.email,u.phone,u.created_at,
   (SELECT COUNT(*) FROM bookings b WHERE b.user_id=u.id) bookings,
   (SELECT COUNT(*) FROM bookings b WHERE b.user_id=u.id AND b.status IN ('requested','confirmed')) open_jobs,
