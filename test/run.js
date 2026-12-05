@@ -254,6 +254,9 @@ async function modernSignedHook(ev, data, { offset = 0, multiple = false, goodSi
   const ld = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(homeHtml); const ldj = ld && JSON.parse(ld[1]);
   ok(ldj && ldj['@type'] === 'LocalBusiness' && ldj.telephone === '+2347087942034' && !('aggregateRating' in ldj) && !('review' in ldj), 'structured data has real contact details and no invented ratings');
   for (const pg of ['admin.html', 'account.html', 'track-quote.html']) ok((await (await fetch(BASE + '/' + pg)).text()).includes('noindex'), pg + ' is hidden from search engines');
+  console.log('Honest proof section');
+  ok(!homeHtml.includes('Real panel-cleaning results') && !homeHtml.includes('shared with permission') && homeHtml.includes('We have not published any customer job photos yet'), 'homepage makes no claim of published customer results');
+  ok((await (await fetch(BASE + '/index-new.html')).text()).includes('noindex'), 'old alternate homepage is hidden from search engines');
   console.log('Secrets');
   const files = fs.readdirSync(path.join(__dirname, '..', 'public')).filter(f => fs.statSync(path.join(__dirname, '..', 'public', f)).isFile()).map(f => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8')).join('');
   ok(!files.includes('sk_') && !/PAYSTACK_SECRET|PAYSTACK_WEBHOOK_SECRET|whsec_/.test(files), 'no Paystack secret or secret-variable name in any public file');
