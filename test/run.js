@@ -243,6 +243,8 @@ async function modernSignedHook(ev, data, { offset = 0, multiple = false, goodSi
   ok((await other('GET', `/api/bookings/${b1.id}/report/print`)).s === 404, 'other customer cannot print the service report');
   const repPrint = await cu('GET', `/api/bookings/${b1.id}/report/print`);
   ok(repPrint.s === 200 && repPrint.j.html.includes('1 December 2026') && repPrint.j.html.includes('Panels cleaned'), 'printable report shows the cleaning date without shifting it');
+  console.log('Mobile contact bar');
+  ok(homeHtml.includes('class="mobile-bar"') && homeHtml.includes('tel:07087942034') && homeHtml.includes('wa.me/2349037885738'), 'mobile contact bar has the right call and WhatsApp numbers');
   console.log('Secrets');
   const files = fs.readdirSync(path.join(__dirname, '..', 'public')).filter(f => fs.statSync(path.join(__dirname, '..', 'public', f)).isFile()).map(f => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8')).join('');
   ok(!files.includes('sk_') && !/PAYSTACK_SECRET|PAYSTACK_WEBHOOK_SECRET|whsec_/.test(files), 'no Paystack secret or secret-variable name in any public file');
