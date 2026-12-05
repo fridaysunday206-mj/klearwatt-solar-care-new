@@ -29,6 +29,12 @@ if (!quoteColumns.some(c => c.name === 'token_hash')) db.exec('ALTER TABLE quote
 if (!quoteColumns.some(c => c.name === 'quote_message')) db.exec('ALTER TABLE quote_requests ADD COLUMN quote_message TEXT');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS quote_requests_token_hash_idx ON quote_requests(token_hash) WHERE token_hash IS NOT NULL');
 
+// Business settings (editable by the admin). Defaults equal the details already shown on the site.
+db.exec('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT)');
+const SETTING_DEFAULTS = { business_name: 'KlearWatt Solar Care', tagline: 'Dust Off. Power On.', phone: '07087942034', whatsapp: '09037885738', email: 'fridaysunday206@gmail.com', service_area: 'Karu LGA, Nasarawa State', receipt_footer: '' };
+const SETTING_MAX = { business_name: 80, tagline: 80, phone: 20, whatsapp: 20, email: 120, service_area: 120, receipt_footer: 200 };
+function getSettings() { const s = { ...SETTING_DEFAULTS }; for (const r of db.prepare('SELECT key,value FROM settings').all()) if (r.key in s) s[r.key] = r.value; return s; }
+
 // Prices are NOT invented: they start empty and are set by the admin.
 for (const [n, k, f] of [['Every two weeks', 'subscription', 'biweekly'], ['Weekly', 'subscription', 'weekly'], ['One-time cleaning', 'one_time', 'once']])
   db.prepare('INSERT OR IGNORE INTO packages(name,kind,frequency) VALUES(?,?,?)').run(n, k, f);
@@ -359,7 +365,8 @@ route('GET', '/api/payments/:id/receipt', 'user', c => {
   const p = db.prepare('SELECT y.*, u.name cname, u.email cemail, u.phone cphone, p.name plan, b.address FROM payments y LEFT JOIN users u ON u.id=y.user_id LEFT JOIN bookings b ON b.id=y.booking_id LEFT JOIN packages p ON p.id=b.package_id WHERE y.id=?').get(+c.m[1]);
   if (!p || (p.user_id !== c.u.id && c.u.role !== 'admin') || p.status !== 'success') throw new HttpError(404, 'Receipt not available');
   const row = (k, v) => `<tr><td>${k}</td><td><b>${esc(v)}</b></td></tr>`;
-  return { html: `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Receipt ${esc(p.receipt_no)}</title><style>body{font-family:system-ui,sans-serif;max-width:560px;margin:24px auto;padding:0 16px;color:#17231f}h1{margin:0;color:#12372d}.t{color:#65736c}table{width:100%;border-collapse:collapse;margin:18px 0}td{padding:9px 4px;border-bottom:1px solid #e2e8df}td:first-child{color:#65736c;width:40%}.amt{font-size:1.6rem;margin:6px 0 0}button{padding:10px 16px;border:0;border-radius:8px;background:#12372d;color:#fff;font-weight:700}@media print{button{display:none}}</style><h1>KlearWatt Solar Care</h1><div class="t">Dust Off. Power On. · Karu LGA, Nasarawa State · WhatsApp: 09037885738 · Calls: 07087942034 · Email: fridaysunday206@gmail.com</div><h2>Payment receipt</h2><div class="amt">&#8358;${(p.amount_kobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}</div><table>${row('Receipt no.', p.receipt_no)}${row('Date paid', new Date(p.paid_at).toLocaleString('en-NG'))}${row('Customer', p.cname)}${row('Email', p.cemail)}${row('Service', p.plan || '-')}${row('Address', p.address || '-')}${row('Method', { paystack: 'Paystack (card/bank/USSD)', cash: 'Cash', bank_transfer: 'Bank transfer' }[p.method] || p.method)}${row('Reference', p.reference)}${row('Status', 'PAID')}</table><button onclick="print()">Print / Save as PDF</button>` };
+  const S = getSettings();
+  return { html: `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Receipt ${esc(p.receipt_no)}</title><style>body{font-family:system-ui,sans-serif;max-width:560px;margin:24px auto;padding:0 16px;color:#17231f}h1{margin:0;color:#12372d}.t{color:#65736c}table{width:100%;border-collapse:collapse;margin:18px 0}td{padding:9px 4px;border-bottom:1px solid #e2e8df}td:first-child{color:#65736c;width:40%}.amt{font-size:1.6rem;margin:6px 0 0}button{padding:10px 16px;border:0;border-radius:8px;background:#12372d;color:#fff;font-weight:700}@media print{button{display:none}}</style><h1>${esc(S.business_name)}</h1><div class="t">${esc(S.tagline)} · ${esc(S.service_area)} · WhatsApp: ${esc(S.whatsapp)} · Calls: ${esc(S.phone)} · Email: ${esc(S.email)}</div><h2>Payment receipt</h2><div class="amt">&#8358;${(p.amount_kobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}</div><table>${row('Receipt no.', p.receipt_no)}${row('Date paid', new Date(p.paid_at).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' }))}${row('Customer', p.cname)}${row('Email', p.cemail)}${row('Service', p.plan || '-')}${row('Address', p.address || '-')}${row('Method', { paystack: 'Paystack (card/bank/USSD)', cash: 'Cash', bank_transfer: 'Bank transfer' }[p.method] || p.method)}${row('Reference', p.reference)}${row('Status', 'PAID')}</table>${S.receipt_footer ? '<p class="t">' + esc(S.receipt_footer) + '</p>' : ''}<button onclick="print()">Print / Save as PDF</button>` };
 });
 
 route('POST', '/api/paystack/webhook', null, async c => {
@@ -386,6 +393,21 @@ route('GET', '/api/admin/summary', 'admin', () => ({
   bookings: db.prepare('SELECT COUNT(*) n FROM bookings').get().n, customers: db.prepare("SELECT COUNT(*) n FROM users WHERE role='customer'").get().n,
   paystack_configured: !!E('PAYSTACK_SECRET_KEY'), test_mode: E('PAYSTACK_SECRET_KEY').startsWith('sk' + '_' + 'test' + '_'),
 }));
+route('GET', '/api/admin/settings', 'admin', () => getSettings());
+route('PUT', '/api/admin/settings', 'admin', c => {
+  const cur = getSettings(), next = {};
+  for (const k of Object.keys(SETTING_DEFAULTS)) {
+    if (!(k in c.data)) { next[k] = cur[k]; continue; }
+    next[k] = str(c.data[k], SETTING_MAX[k]);
+    if (!next[k] && k !== 'receipt_footer') throw new HttpError(400, 'Please fill in every business detail. Only the receipt footer can stay empty.');
+  }
+  if (!/^\+?[0-9][0-9 ]{6,18}$/.test(next.phone)) throw new HttpError(400, 'Enter a valid phone number (digits only).');
+  if (!/^\+?[0-9][0-9 ]{6,18}$/.test(next.whatsapp)) throw new HttpError(400, 'Enter a valid WhatsApp number (digits only).');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(next.email)) throw new HttpError(400, 'Enter a valid email address.');
+  const up = db.prepare('INSERT INTO settings(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at');
+  for (const [k, v] of Object.entries(next)) up.run(k, v, now());
+  return getSettings();
+});
 route('GET', '/api/admin/packages', 'admin', () => db.prepare('SELECT * FROM packages ORDER BY id').all());
 route('PUT', '/api/admin/packages/:id', 'admin', c => {
   const p = db.prepare('SELECT * FROM packages WHERE id=?').get(+c.m[1]); if (!p) throw new HttpError(404, 'Not found');
