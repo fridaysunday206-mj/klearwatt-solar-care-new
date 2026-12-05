@@ -245,6 +245,15 @@ async function modernSignedHook(ev, data, { offset = 0, multiple = false, goodSi
   ok(repPrint.s === 200 && repPrint.j.html.includes('1 December 2026') && repPrint.j.html.includes('Panels cleaned'), 'printable report shows the cleaning date without shifting it');
   console.log('Mobile contact bar');
   ok(homeHtml.includes('class="mobile-bar"') && homeHtml.includes('tel:07087942034') && homeHtml.includes('wa.me/2349037885738'), 'mobile contact bar has the right call and WhatsApp numbers');
+  console.log('Search visibility');
+  const robots = await fetch(BASE + '/robots.txt'); const robotsTxt = await robots.text();
+  ok(robots.status === 200 && robotsTxt.includes('Sitemap:') && robotsTxt.includes('Disallow: /api/'), 'robots.txt is served');
+  const sm = await fetch(BASE + '/sitemap.xml'); const smTxt = await sm.text();
+  ok(sm.status === 200 && smTxt.includes('<urlset') && smTxt.includes('<loc>'), 'sitemap.xml is served');
+  ok((await fetch(BASE + '/favicon.ico')).status === 200, 'favicon.ico no longer returns 404');
+  const ld = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(homeHtml); const ldj = ld && JSON.parse(ld[1]);
+  ok(ldj && ldj['@type'] === 'LocalBusiness' && ldj.telephone === '+2347087942034' && !('aggregateRating' in ldj) && !('review' in ldj), 'structured data has real contact details and no invented ratings');
+  for (const pg of ['admin.html', 'account.html', 'track-quote.html']) ok((await (await fetch(BASE + '/' + pg)).text()).includes('noindex'), pg + ' is hidden from search engines');
   console.log('Secrets');
   const files = fs.readdirSync(path.join(__dirname, '..', 'public')).filter(f => fs.statSync(path.join(__dirname, '..', 'public', f)).isFile()).map(f => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8')).join('');
   ok(!files.includes('sk_') && !/PAYSTACK_SECRET|PAYSTACK_WEBHOOK_SECRET|whsec_/.test(files), 'no Paystack secret or secret-variable name in any public file');

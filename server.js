@@ -548,6 +548,9 @@ const server = http.createServer(async (req, res) => {
       if (out && out.image) { res.writeHead(200, { 'Content-Type': out.image.mime, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }); return res.end(out.image.data); }
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...hdr }); return res.end(JSON.stringify(out || {}));
     }
+    if (req.method === 'GET' && url.pathname === '/robots.txt') { res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('User-agent: *\nDisallow: /api/\nAllow: /\n\nSitemap: ' + APP_URL + '/sitemap.xml\n'); }
+    if (req.method === 'GET' && url.pathname === '/sitemap.xml') { res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8' }); return res.end('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>' + APP_URL + '/</loc></url>\n</urlset>\n'); }
+    if (req.method === 'GET' && url.pathname === '/favicon.ico') { res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' }); return fs.createReadStream(path.join(PUB, 'favicon.svg')).pipe(res); }
     let p = decodeURIComponent(url.pathname); if (p === '/') p = '/index.html';
     const f = path.join(PUB, path.normalize(p));
     if (!f.startsWith(PUB + path.sep) || !fs.existsSync(f) || !fs.statSync(f).isFile()) { res.writeHead(404); return res.end('Not found'); }
