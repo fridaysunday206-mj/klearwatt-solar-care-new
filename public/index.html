@@ -13,7 +13,7 @@
   --gold:#d9b766;
   --paper:#fbfcf8;
   --ink:#17271e;
-  --muted:#637268;
+  --muted:#5a695f;
   --line:#dfe8df;
   --white:#fff;
   --pale:#eaf2e7;
@@ -85,7 +85,7 @@ header{
 }
 .hero-grid{display:grid;grid-template-columns:1.04fr .96fr;gap:48px;align-items:center}
 .eyebrow{
-  color:#668546;text-transform:uppercase;letter-spacing:2px;
+  color:#4f6b33;text-transform:uppercase;letter-spacing:2px;
   font-size:.72rem;font-weight:850
 }
 .hero .eyebrow{display:inline-flex;align-items:center;gap:9px;color:#f1d68e}
@@ -122,7 +122,7 @@ header{
   line-height:1.1;letter-spacing:-1.35px;font-weight:900
 }
 .section-head p{max-width:690px;margin:0;color:var(--muted);font-size:.98rem;line-height:1.75}
-.green-eyebrow{color:#668546}
+.green-eyebrow{color:#4f6b33}
 .choice-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:25px}
 .choice{
   min-width:0;overflow:hidden;background:#fff;border:1px solid var(--line);
@@ -359,7 +359,7 @@ section[id]{scroll-margin-top:90px}
 <section class="cta"><div class="wrap cta-inner"><div><h2>Let's take better care of your solar panels.</h2><p>Request a clear quotation for your home or business.</p></div><a class="btn" href="#quote">Request a quote</a></div></section>
 </main>
 <footer><div class="wrap"><div class="footgrid"><div><div class="foot-title">KlearWatt Solar Care</div><p class="foot-muted">Professional solar panel cleaning for residential and commercial customers.</p></div><div><strong>Contact</strong><p class="foot-muted">Phone: <a href="tel:07087942034">07087942034</a><br>WhatsApp: <a href="https://wa.me/2349037885738">09037885738</a><br>Email: <a href="mailto:fridaysunday206@gmail.com">fridaysunday206@gmail.com</a></p></div><div><strong>Quick links</strong><p class="foot-muted"><a href="#customers">Our customers</a><br><a href="#process">Our process</a><br><a href="#gallery">Our work</a><br><a href="#faqs">Frequently asked questions</a><br><a href="/account.html">Create account / Log in</a><br><a href="/track-quote.html">Track my request</a></p></div></div><div class="copyright">© <span id="year"></span> KlearWatt Solar Care · Karu LGA, Nasarawa State.</div></div></footer>
-<a class="whatsapp-float" href="https://wa.me/2349037885738?text=Hello%20KlearWatt%20Solar%20Care%2C%20I%20would%20like%20to%20ask%20about%20solar%20panel%20cleaning." target="_blank" rel="noopener" aria-label="Chat with KlearWatt Solar Care on WhatsApp">WhatsApp</a>
+<a class="whatsapp-float" href="https://wa.me/2349037885738?text=Hello%20KlearWatt%20Solar%20Care%2C%20I%20would%20like%20to%20ask%20about%20solar%20panel%20cleaning." target="_blank" rel="noopener" aria-label="Chat with KlearWatt Solar Care on WhatsApp"><svg class="wa-ico" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 2C6.48 2 2 6.2 2 11.4c0 2.2.8 4.2 2.2 5.8L3 22l5-1.6c1.1.4 2.3.6 3.5.6 5.5 0 10-4.2 10-9.4S17.5 2 12 2z"/></svg><span class="wa-text">WhatsApp</span></a>
 <script>
 
 const menuButton=document.querySelector('.mobile-menu-toggle');
@@ -443,11 +443,16 @@ setCustomer('residential');
 </script>
 <style>
 .mobile-bar{display:none}
+.whatsapp-float{background:#137a42;gap:8px}
 @media(max-width:760px){
  .mobile-bar{position:fixed;left:0;right:0;bottom:0;z-index:40;display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));background:#fff;border-top:1px solid var(--line);box-shadow:0 -4px 14px rgba(16,59,41,.12)}
  .mobile-bar a{flex:1;text-align:center;text-decoration:none;font-weight:700;font-size:15px;padding:12px 6px;border-radius:10px;background:var(--green);color:#fff}
  .mobile-bar a.quote{background:var(--gold);color:var(--green)}
- .whatsapp-float{bottom:calc(86px + env(safe-area-inset-bottom,0px))}
+ .nav>.btn{display:none}
+ .mobile-menu-toggle{flex:0 0 44px;width:44px;height:44px}
+ .whatsapp-float{width:56px;height:56px;min-height:0;padding:0;bottom:calc(86px + env(safe-area-inset-bottom,0px))}
+ .whatsapp-float .wa-text{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+ .hero .actions .btn:nth-child(2),.hero .actions .btn:nth-child(3){display:none}
  body{padding-bottom:76px}
 }
 </style>

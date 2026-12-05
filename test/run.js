@@ -257,6 +257,13 @@ async function modernSignedHook(ev, data, { offset = 0, multiple = false, goodSi
   console.log('Honest proof and Harmattan');
   ok(homeHtml.includes('id="harmattan"') && homeHtml.includes('Abdulkarim') && homeHtml.includes('Isaacs') && homeHtml.includes('Willoughby') && homeHtml.includes('cannot promise a specific gain'), 'homepage explains Harmattan dust with named studies and no promise');
   ok(!homeHtml.includes('Real panel-cleaning results') && homeHtml.includes('We have not published any customer job photos yet'), 'homepage does not claim to show real results it does not have');
+  console.log('Design polish');
+  const lumOf = hex => { const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const ratio = (a, b) => { const [x, y] = [lumOf(a), lumOf(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const mutedHex = /--muted:(#[0-9a-f]{6})/i.exec(homeHtml)[1], eyebrowHex = /\.green-eyebrow\{color:(#[0-9a-f]{6})\}/i.exec(homeHtml)[1];
+  ok(ratio(mutedHex, '#eaf2e7') >= 4.5 && ratio(eyebrowHex, '#eaf2e7') >= 4.5 && ratio('#137a42', '#ffffff') >= 4.5, 'muted text, section labels and the WhatsApp button meet 4.5:1 contrast');
+  ok(homeHtml.includes('aria-label="Chat with KlearWatt Solar Care on WhatsApp"') && homeHtml.includes('wa.me/2349037885738?text='), 'floating WhatsApp button is labelled and keeps the right number');
+  ok(homeHtml.includes('.nav>.btn{display:none}') && homeHtml.includes('width:44px;height:44px'), 'phones: duplicate header quote button hidden and menu button is 44px');
   console.log('Secrets');
   const files = fs.readdirSync(path.join(__dirname, '..', 'public')).filter(f => fs.statSync(path.join(__dirname, '..', 'public', f)).isFile()).map(f => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8')).join('');
   ok(!files.includes('sk_') && !/PAYSTACK_SECRET|PAYSTACK_WEBHOOK_SECRET|whsec_/.test(files), 'no Paystack secret or secret-variable name in any public file');
