@@ -264,12 +264,23 @@ async function modernSignedHook(ev, data, { offset = 0, multiple = false, goodSi
   ok(ratio(mutedHex, '#eaf2e7') >= 4.5 && ratio(eyebrowHex, '#eaf2e7') >= 4.5 && ratio('#137a42', '#ffffff') >= 4.5, 'muted text, section labels and the WhatsApp button meet 4.5:1 contrast');
   ok(homeHtml.includes('aria-label="Chat with KlearWatt Solar Care on WhatsApp"') && homeHtml.includes('wa.me/2349037885738?text='), 'floating WhatsApp button is labelled and keeps the right number');
   ok(homeHtml.includes('.nav>.btn{display:none}') && homeHtml.includes('width:44px;height:44px'), 'phones: duplicate header quote button hidden and menu button is 44px');
-  console.log('Service illustrations');
-  for (const name of ['residential', 'commercial']) {
-    const r = await fetch(BASE + '/images/' + name + '.svg'); const svg = await r.text();
-    ok(r.status === 200 && (r.headers.get('content-type') || '').startsWith('image/svg+xml') && svg.startsWith('<svg') && svg.trim().endsWith('</svg>') && !/<script|onload=/i.test(svg) && svg.length < 30000, name + ' illustration is served as a small, safe SVG');
-  }
-  ok(homeHtml.includes('alt="Illustration of a house with rooftop solar panels"') && homeHtml.includes('alt="Illustration of a commercial building with a rooftop solar array"'), 'service pictures are described as illustrations');
+  console.log('Homepage pictures');
+  const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  ok(!homeHtml.includes('residential.svg') && !homeHtml.includes('commercial.svg') && homeHtml.includes('id="art-residential"') && homeHtml.includes('id="art-commercial"'), 'homepage no longer uses drawings; cards wait for uploaded photos');
+  const pics0 = await (await fetch(BASE + '/api/site-photos')).json();
+  ok(!pics0.residential && !pics0.commercial, 'no picture is shown before the admin uploads one');
+  ok((await cu('PUT', '/api/admin/site-photos/residential', { data: tinyPng })).s === 403, 'customer cannot upload homepage pictures');
+  ok((await admin('PUT', '/api/admin/site-photos/hero', { data: tinyPng })).s === 404, 'unknown picture slot is rejected');
+  ok((await admin('PUT', '/api/admin/site-photos/residential', { data: 'data:image/png;base64,' + Buffer.from('<script>alert(1)</script>').toString('base64') })).s === 400, 'a disguised non-image file is rejected');
+  ok((await admin('PUT', '/api/admin/site-photos/residential', { caption: 'x' })).s === 400, 'caption-only change needs an existing picture');
+  const picSaved = await admin('PUT', '/api/admin/site-photos/residential', { data: tinyPng });
+  ok(picSaved.s === 200, 'admin uploads the residential picture');
+  const pics1 = await (await fetch(BASE + '/api/site-photos')).json();
+  ok(pics1.residential && pics1.residential.caption === 'Illustrative photo, not a KlearWatt customer job.' && !pics1.commercial, 'uploaded picture appears with the honest default caption');
+  const picImg = await fetch(BASE + '/api/site-photos/residential/image');
+  ok(picImg.status === 200 && picImg.headers.get('content-type') === 'image/png' && picImg.headers.get('x-content-type-options') === 'nosniff', 'picture is served as a safe image');
+  ok((await admin('PUT', '/api/admin/site-photos/residential', { caption: 'Our own job in Masaka.' })).s === 200 && (await (await fetch(BASE + '/api/site-photos')).json()).residential.caption === 'Our own job in Masaka.', 'admin can change the caption');
+  ok((await admin('POST', '/api/admin/site-photos/residential/remove', {})).s === 200 && !(await (await fetch(BASE + '/api/site-photos')).json()).residential, 'admin can remove the picture');
   console.log('Secrets');
   const files = fs.readdirSync(path.join(__dirname, '..', 'public')).filter(f => fs.statSync(path.join(__dirname, '..', 'public', f)).isFile()).map(f => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8')).join('');
   ok(!files.includes('sk_') && !/PAYSTACK_SECRET|PAYSTACK_WEBHOOK_SECRET|whsec_/.test(files), 'no Paystack secret or secret-variable name in any public file');

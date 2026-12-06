@@ -26,6 +26,8 @@
  <div class="row"><div class="field"><label for="repPanels">Panels cleaned</label><input id="repPanels" type="number" min="1" inputmode="numeric"></div><div class="field"><label for="repDate">Date cleaned</label><input id="repDate" type="date"></div></div>
  <div class="field"><label for="repNotes">Notes for the customer (optional)</label><textarea id="repNotes" maxlength="1000"></textarea></div>
  <button class="btn dark" id="repSave" type="button">Save service report</button></div>
+ <h2>Website pictures</h2><p class="muted small">Choose the pictures for the Residential and Commercial cards on your homepage. Until you upload a picture, the card is shown without one. If the photo is not from your own job, keep the caption that says so.</p>
+ <div class="box"><div class="grid" id="sitePics"></div><div id="sitePicMsg" class="msg hidden" role="status"></div></div>
  <h2>Customers</h2><p class="muted small">Everyone who has created an account, with their bookings and payments. Use the search box to find a customer by name, phone or email.</p>
  <div class="box"><div class="field"><label for="custSearch">Search customers</label><input id="custSearch" type="search" placeholder="Name, phone or email"></div><div class="tw" id="custTable"></div></div>
  <h2>Business settings</h2><p class="muted small">These details appear on customer receipts. The receipt footer is optional.</p>
@@ -52,6 +54,7 @@ async function load(){
  await loadJobPhotos();
  await loadSettings();
  await loadCustomers();
+ await loadSitePics();
  $('txs').innerHTML=tx.length?`<table><tr><th>Date</th><th>Customer</th><th>Service</th><th>Amount</th><th>Method</th><th>Status</th><th>Reference</th><th>Receipt</th><th></th></tr>${tx.map(p=>`<tr><td>${when(p.paid_at||p.created_at)}</td><td>${esc(p.customer||'')}</td><td>${esc(p.plan||'')}</td><td>${naira(p.amount_kobo)}</td><td>${esc(p.method.replace('_',' '))}</td><td>${pill(p.status)}${p.note?`<br><span class="muted small">${esc(p.note)}</span>`:''}</td><td class="small">${esc(p.reference)}</td><td>${p.status==='success'?`<a href="/api/payments/${p.id}/receipt" target="_blank" rel="noopener"><u>${esc(p.receipt_no)}</u></a>`:''}</td><td>${p.method==='paystack'&&['pending','flagged','failed','cancelled'].includes(p.status)?`<button class="btn sm" data-ver="${esc(p.reference)}">Re-check</button>`:''}</td></tr>`).join('')}</table>`:'<span class="muted">No transactions yet.</span>';
 }
 const run=async f=>{try{await f();show('flash','Saved.','ok');await load();}catch(e){show('flash',e.message,'err');}};
@@ -94,6 +97,21 @@ function fillReportBookings(bk){const done=bk.filter(b=>b.status==='completed');
 async function loadReport(){const id=$('repBooking').value;$('repPanels').value='';$('repDate').value='';$('repNotes').value='';if(!id)return;try{const r=(await api('/api/admin/bookings/'+id+'/report')).report;if(r){$('repPanels').value=r.panels_cleaned;$('repDate').value=r.cleaned_on;$('repNotes').value=r.notes||'';}}catch(e){}}
 $('repBooking').addEventListener('change',loadReport);
 $('repSave').onclick=()=>run(()=>api('/api/admin/bookings/'+$('repBooking').value+'/report','PUT',{panels_cleaned:$('repPanels').value,cleaned_on:$('repDate').value,notes:$('repNotes').value}));
+const PIC_SLOTS=[['residential','Residential card picture'],['commercial','Commercial card picture']];
+async function loadSitePics(){let cur={};try{cur=await fetch('/api/site-photos').then(r=>r.json());}catch(e){}
+ $('sitePics').innerHTML=PIC_SLOTS.map(([k,label])=>{const d=cur[k];return `<div class="box"><b>${label}</b><br>${d?`<img src="/api/site-photos/${k}/image?v=${encodeURIComponent(d.updated_at)}" alt="${label}" style="width:100%;max-width:320px;border-radius:12px;margin:8px 0">`:'<p class="muted small">No picture yet.</p>'}
+ <div class="field"><label for="pf-${k}">Choose photo (JPG, PNG or WebP)</label><input id="pf-${k}" type="file" accept="image/jpeg,image/png,image/webp"></div>
+ <div class="field"><label for="pc-${k}">Caption under the picture</label><input id="pc-${k}" maxlength="120" value="${esc(d?d.caption:'Illustrative photo, not a KlearWatt customer job.')}"></div>
+ <button class="btn dark" type="button" data-pic-save="${k}">${d?'Replace / save':'Upload picture'}</button> ${d?`<button class="btn light" type="button" data-pic-remove="${k}">Remove picture</button>`:''}</div>`;}).join('');}
+async function readPicture(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error('Could not read this photo.'));reader.onload=()=>{const img=new Image();img.onerror=()=>reject(new Error('This image could not be opened.'));img.onload=()=>{const scale=Math.min(1,1600/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*scale);c.height=Math.round(img.height*scale);c.getContext('2d').drawImage(img,0,0,c.width,c.height);resolve(c.toDataURL('image/jpeg',0.8));};img.src=reader.result;};reader.readAsDataURL(file);});}
+document.addEventListener('click',async e=>{const d=e.target.dataset;if(!d||(!d.picSave&&!d.picRemove))return;
+ try{
+  if(d.picRemove){await api('/api/admin/site-photos/'+d.picRemove+'/remove','POST');show('sitePicMsg','Picture removed.','ok');}
+  else{const k=d.picSave,file=$('pf-'+k).files[0],body={caption:$('pc-'+k).value};
+   if(file){if(!['image/jpeg','image/png','image/webp'].includes(file.type))throw new Error('Choose a JPG, PNG or WebP image.');e.target.disabled=true;e.target.textContent='Preparing picture…';body.data=await readPicture(file);if(body.data.length>2400000)throw new Error('This photo is still too large. Please choose a smaller image.');}
+   await api('/api/admin/site-photos/'+k,'PUT',body);show('sitePicMsg','Saved. Open your homepage to see it.','ok');}
+  await loadSitePics();
+ }catch(err){show('sitePicMsg',err.message,'err');await loadSitePics();}});
 let custRows=[];
 function drawCustomers(){const q=$('custSearch').value.trim().toLowerCase();const rows=custRows.filter(c=>!q||[c.name,c.phone,c.email].join(' ').toLowerCase().includes(q));
  $('custTable').innerHTML=rows.length?`<table><tr><th>Customer</th><th>Contact</th><th>Bookings</th><th>Open jobs</th><th>Completed</th><th>Paid (₦)</th><th>Last booking</th></tr>${rows.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.phone||'')}<br><span class="muted small">${esc(c.email)}</span></td><td>${c.bookings}</td><td>${c.open_jobs}</td><td>${c.completed_jobs}</td><td>${naira(c.paid_kobo)}</td><td>${c.last_booking?when(c.last_booking):'-'}</td></tr>`).join('')}</table>`:'<span class="muted">No customers found.</span>';}
