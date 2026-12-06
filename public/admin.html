@@ -108,7 +108,7 @@ document.addEventListener('click',async e=>{const d=e.target.dataset;if(!d||(!d.
  try{
   if(d.picRemove){await api('/api/admin/site-photos/'+d.picRemove+'/remove','POST');show('sitePicMsg','Picture removed.','ok');}
   else{const k=d.picSave,file=$('pf-'+k).files[0],body={caption:$('pc-'+k).value};
-   if(file){if(!['image/jpeg','image/png','image/webp'].includes(file.type))throw new Error('Choose a JPG, PNG or WebP image.');e.target.disabled=true;e.target.textContent='Preparing picture…';body.data=await readPicture(file);if(body.data.length>2400000)throw new Error('This photo is still too large. Please choose a smaller image.');}
+   if(file){if(!['image/jpeg','image/png','image/webp'].includes(file.type))throw new Error('Choose a JPG, PNG or WebP image.');e.target.disabled=true;e.target.textContent='Uploading picture…';body.data=file.size<=5000000?await new Promise((res,rej)=>{const r=new FileReader();r.onerror=()=>rej(new Error('Could not read this photo.'));r.onload=()=>res(r.result);r.readAsDataURL(file);}):await readPicture(file);if(body.data.length>6800000)throw new Error('This photo is too large. Please choose a smaller image.');}
    await api('/api/admin/site-photos/'+k,'PUT',body);show('sitePicMsg','Saved. Open your homepage to see it.','ok');}
   await loadSitePics();
  }catch(err){show('sitePicMsg',err.message,'err');await loadSitePics();}});

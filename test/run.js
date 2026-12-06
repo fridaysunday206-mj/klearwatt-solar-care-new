@@ -282,6 +282,13 @@ async function modernSignedHook(ev, data, { offset = 0, multiple = false, goodSi
   ok((await admin('PUT', '/api/admin/site-photos/residential', { caption: 'Our own job in Masaka.' })).s === 200 && (await (await fetch(BASE + '/api/site-photos')).json()).residential.caption === 'Our own job in Masaka.', 'admin can change the caption');
   ok((await admin('POST', '/api/admin/site-photos/residential/remove', {})).s === 200 && !(await (await fetch(BASE + '/api/site-photos')).json()).residential, 'admin can remove the picture');
   ok(homeHtml.includes('.choice-art.has-photo{height:auto') && homeHtml.includes("classList.add('has-photo')"), 'uploaded pictures are shown in full with the caption underneath, not cropped');
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const bigPng = Buffer.concat([sig, Buffer.alloc(2200000, 7)]);
+  ok((await admin('PUT', '/api/admin/site-photos/commercial', { data: 'data:image/png;base64,' + bigPng.toString('base64') })).s === 200, 'a 2 MB homepage picture is accepted without being shrunk');
+  const bigBack = Buffer.from(await (await fetch(BASE + '/api/site-photos/commercial/image')).arrayBuffer());
+  ok(bigBack.equals(bigPng), 'the picture is served byte-for-byte exactly as uploaded');
+  ok((await admin('PUT', '/api/admin/site-photos/commercial', { data: 'data:image/png;base64,' + Buffer.concat([sig, Buffer.alloc(5100000, 7)]).toString('base64') })).s === 413, 'a picture over 5 MB is rejected');
+  await admin('POST', '/api/admin/site-photos/commercial/remove', {});
   console.log('Secrets');
   const files = fs.readdirSync(path.join(__dirname, '..', 'public')).filter(f => fs.statSync(path.join(__dirname, '..', 'public', f)).isFile()).map(f => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8')).join('');
   ok(!files.includes('sk_') && !/PAYSTACK_SECRET|PAYSTACK_WEBHOOK_SECRET|whsec_/.test(files), 'no Paystack secret or secret-variable name in any public file');

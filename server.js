@@ -427,11 +427,11 @@ route('GET', '/api/bookings/:id/report/print', 'user', c => {
 const SITE_PHOTO_SLOTS = ['residential', 'commercial'];
 const DEFAULT_PHOTO_CAPTION = 'Illustrative photo, not a KlearWatt customer job.';
 function slotOf(c) { const slot = c.m[1]; if (!SITE_PHOTO_SLOTS.includes(slot)) throw new HttpError(404, 'Picture not found'); return slot; }
-function parseImageDataUrl(value) {
+function parseImageDataUrl(value, maxBytes = 1800000) {
   const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+=*)$/.exec(String(value || ''));
   if (!match) throw new HttpError(400, 'Choose a JPG, PNG or WebP image.');
   const data = Buffer.from(match[2], 'base64');
-  if (!data.length || data.length > 1800000) throw new HttpError(413, 'Photo is too large. Choose a smaller image.');
+  if (!data.length || data.length > maxBytes) throw new HttpError(413, 'Photo is too large. Choose a smaller image.');
   const valid = match[1] === 'image/jpeg'
     ? data[0] === 0xff && data[1] === 0xd8 && data[data.length - 2] === 0xff && data[data.length - 1] === 0xd9
     : match[1] === 'image/png'
@@ -451,7 +451,7 @@ route('PUT', '/api/admin/site-photos/:slot', 'admin', c => {
   const existing = db.prepare('SELECT 1 FROM site_photos WHERE slot=?').get(slot);
   const caption = 'caption' in c.data ? str(c.data.caption, 120) : null;
   if (c.data.data) {
-    const img = parseImageDataUrl(c.data.data);
+    const img = parseImageDataUrl(c.data.data, 5000000);
     db.prepare('INSERT INTO site_photos(slot,mime,data,caption,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(slot) DO UPDATE SET mime=excluded.mime,data=excluded.data,caption=excluded.caption,updated_at=excluded.updated_at').run(slot, img.mime, img.data, caption === null ? DEFAULT_PHOTO_CAPTION : caption, now());
   } else if (existing && caption !== null) {
     db.prepare('UPDATE site_photos SET caption=?,updated_at=? WHERE slot=?').run(caption, now(), slot);
@@ -562,7 +562,7 @@ route('POST', '/api/admin/payments/manual', 'admin', c => { // cash / bank trans
 
 // ---------- server ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'application/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ico': 'image/x-icon' };
-const readBody = req => new Promise((ok, no) => { const ch = []; let n = 0; req.on('data', d => { n += d.length; if (n > 2.5e6) { no(new HttpError(413, 'Too large')); req.destroy(); } else ch.push(d); }); req.on('end', () => ok(Buffer.concat(ch))); req.on('error', no); });
+const readBody = req => new Promise((ok, no) => { const ch = []; let n = 0; req.on('data', d => { n += d.length; if (n > (req.url.startsWith('/api/admin/site-photos/') ? 7e6 : 2.5e6)) { no(new HttpError(413, 'Too large')); req.destroy(); } else ch.push(d); }); req.on('end', () => ok(Buffer.concat(ch))); req.on('error', no); });
 const server = http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('X-Frame-Options', 'DENY'); res.setHeader('Referrer-Policy', 'same-origin');
   try {
