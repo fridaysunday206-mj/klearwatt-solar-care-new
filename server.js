@@ -2,6 +2,7 @@
 // KlearWatt Solar Care - website + Paystack payments. Zero npm dependencies. Needs Node 22.13+.
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
+const os = require('node:os');
 try { for (const l of fs.readFileSync(path.join(__dirname, '.env'), 'utf8').split(/\r?\n/)) { const m = l.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/); if (m && !(m[1] in process.env)) process.env[m[1]] = m[2].replace(/^["']|["']$/g, ''); } } catch {}
 const E = k => process.env[k] || '';
 const PORT = +E('PORT') || 3000, APP_URL = (E('APP_URL') || `http://localhost:${PORT}`).replace(/\/$/, '');
@@ -459,6 +460,26 @@ route('PUT', '/api/admin/site-photos/:slot', 'admin', c => {
   return { ok: true };
 });
 route('POST', '/api/admin/site-photos/:slot/remove', 'admin', c => { db.prepare('DELETE FROM site_photos WHERE slot=?').run(slotOf(c)); return { ok: true }; });
+// Admin backup: a consistent copy of the whole database, only after the admin re-enters their password.
+const backupHits = new Map();
+route('GET', '/api/admin/backup-status', 'admin', () => { const r = db.prepare("SELECT value FROM settings WHERE key='last_backup_at'").get(); return { last_backup_at: r ? r.value : null }; });
+route('POST', '/api/admin/backup', 'admin', c => {
+  const t = Date.now(); let h = backupHits.get(c.u.id);
+  if (!h || h.r < t) h = { n: 0, r: t + 36e5 };
+  if (++h.n > 5) throw new HttpError(429, 'Too many backup attempts. Try again in an hour.');
+  backupHits.set(c.u.id, h);
+  const row = db.prepare('SELECT pass FROM users WHERE id=?').get(c.u.id);
+  if (!row || !check(String(c.data.password || ''), row.pass)) throw new HttpError(403, 'Wrong password. The backup was not downloaded.');
+  const tmp = path.join(os.tmpdir(), 'klearwatt-backup-' + crypto.randomBytes(8).toString('hex') + '.db');
+  try {
+    db.exec("VACUUM INTO '" + tmp.replace(/'/g, "''") + "'");
+    const data = fs.readFileSync(tmp);
+    const stamp = now();
+    db.prepare('INSERT INTO settings(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at').run('last_backup_at', stamp, stamp);
+    const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' });
+    return { file: { name: 'klearwatt-backup-' + day + '.db', mime: 'application/vnd.sqlite3', data } };
+  } finally { try { fs.unlinkSync(tmp); } catch (e) { /* temp file already gone */ } }
+});
 route('GET', '/api/admin/customers', 'admin', () => db.prepare(`SELECT u.id,u.name,u.email,u.phone,u.created_at,
   (SELECT COUNT(*) FROM bookings b WHERE b.user_id=u.id) bookings,
   (SELECT COUNT(*) FROM bookings b WHERE b.user_id=u.id AND b.status IN ('requested','confirmed')) open_jobs,
@@ -582,6 +603,7 @@ const server = http.createServer(async (req, res) => {
       const hdr = {};
       const out = await r.fn({ req, u, m: url.pathname.match(r.re), q: url.searchParams, data, raw, hdr });
       if (out && out.html) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(out.html); }
+      if (out && out.file) { res.writeHead(200, { 'Content-Type': out.file.mime, 'Content-Disposition': 'attachment; filename="' + out.file.name + '"', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); return res.end(out.file.data); }
       if (out && out.image) { res.writeHead(200, { 'Content-Type': out.image.mime, 'Cache-Control': out.image.cache || 'private, no-store', 'X-Content-Type-Options': 'nosniff' }); return res.end(out.image.data); }
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...hdr }); return res.end(JSON.stringify(out || {}));
     }
