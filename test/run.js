@@ -281,6 +281,7 @@ async function modernSignedHook(ev, data, { offset = 0, multiple = false, goodSi
   ok(picImg.status === 200 && picImg.headers.get('content-type') === 'image/png' && picImg.headers.get('x-content-type-options') === 'nosniff', 'picture is served as a safe image');
   ok((await admin('PUT', '/api/admin/site-photos/residential', { caption: 'Our own job in Masaka.' })).s === 200 && (await (await fetch(BASE + '/api/site-photos')).json()).residential.caption === 'Our own job in Masaka.', 'admin can change the caption');
   ok((await admin('POST', '/api/admin/site-photos/residential/remove', {})).s === 200 && !(await (await fetch(BASE + '/api/site-photos')).json()).residential, 'admin can remove the picture');
+  ok(homeHtml.includes('.choice-art.has-photo{height:auto') && homeHtml.includes("classList.add('has-photo')"), 'uploaded pictures are shown in full with the caption underneath, not cropped');
   console.log('Secrets');
   const files = fs.readdirSync(path.join(__dirname, '..', 'public')).filter(f => fs.statSync(path.join(__dirname, '..', 'public', f)).isFile()).map(f => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8')).join('');
   ok(!files.includes('sk_') && !/PAYSTACK_SECRET|PAYSTACK_WEBHOOK_SECRET|whsec_/.test(files), 'no Paystack secret or secret-variable name in any public file');

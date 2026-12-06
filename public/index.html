@@ -446,6 +446,10 @@ setCustomer('residential');
 .choice-art[hidden]{display:none}
 .choice-art .photo-caption{position:absolute;left:10px;bottom:10px;max-width:calc(100% - 20px);background:rgba(16,59,41,.85);color:#fff;font-size:.78rem;line-height:1.3;padding:5px 11px;border-radius:12px}
 .choice-art .photo-caption:empty{display:none}
+.choice-art.has-photo{height:auto;background:#fff}
+.choice-art.has-photo img{position:static;display:block;width:100%;height:auto;object-fit:contain}
+.choice-art.has-photo .photo-caption{position:static;display:block;max-width:none;border-radius:0;background:#eef3ea;color:#44524a;padding:8px 14px}
+@media(max-width:760px){.choice-art.has-photo{height:auto}}
 .whatsapp-float{background:#137a42;gap:8px}
 @media(max-width:760px){
  .mobile-bar{position:fixed;left:0;right:0;bottom:0;z-index:40;display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));background:#fff;border-top:1px solid var(--line);box-shadow:0 -4px 14px rgba(16,59,41,.12)}
@@ -461,6 +465,6 @@ setCustomer('residential');
 </style>
 <nav class="mobile-bar" aria-label="Quick contact"><a href="tel:07087942034">Call</a><a class="quote" href="#quote">Get a quote</a></nav>
 <script>
-fetch('/api/site-photos').then(function(r){return r.ok?r.json():{};}).then(function(p){['residential','commercial'].forEach(function(k){var d=p[k],box=document.getElementById('art-'+k);if(!d||!box)return;var img=box.querySelector('img');img.src='/api/site-photos/'+k+'/image?v='+encodeURIComponent(d.updated_at);box.querySelector('.photo-caption').textContent=d.caption||'';box.hidden=false;});}).catch(function(){});
+fetch('/api/site-photos').then(function(r){return r.ok?r.json():{};}).then(function(p){['residential','commercial'].forEach(function(k){var d=p[k],box=document.getElementById('art-'+k);if(!d||!box)return;var img=box.querySelector('img');img.src='/api/site-photos/'+k+'/image?v='+encodeURIComponent(d.updated_at);box.querySelector('.photo-caption').textContent=d.caption||'';box.classList.add('has-photo');box.hidden=false;});}).catch(function(){});
 </script>
 </body></html>
