@@ -31,6 +31,7 @@ db.exec('CREATE UNIQUE INDEX IF NOT EXISTS quote_requests_token_hash_idx ON quot
 
 // Business settings (editable by the admin). Defaults equal the details already shown on the site.
 db.exec('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT)');
+db.exec("CREATE TABLE IF NOT EXISTS site_photos(slot TEXT PRIMARY KEY CHECK(slot IN ('residential','commercial')), mime TEXT NOT NULL, data BLOB NOT NULL, caption TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL)");
 db.exec('CREATE TABLE IF NOT EXISTS service_reports(booking_id INTEGER PRIMARY KEY REFERENCES bookings(id) ON DELETE CASCADE, panels_cleaned INTEGER NOT NULL, cleaned_on TEXT NOT NULL, notes TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
 const SETTING_DEFAULTS = { business_name: 'KlearWatt Solar Care', tagline: 'Dust Off. Power On.', phone: '07087942034', whatsapp: '09037885738', email: 'fridaysunday206@gmail.com', service_area: 'Karu LGA, Nasarawa State', receipt_footer: '' };
 const SETTING_MAX = { business_name: 80, tagline: 80, phone: 20, whatsapp: 20, email: 120, service_area: 120, receipt_footer: 200 };
@@ -422,6 +423,42 @@ route('GET', '/api/bookings/:id/report/print', 'user', c => {
   const row = (k, v) => `<tr><td>${k}</td><td><b>${esc(v)}</b></td></tr>`;
   return { html: `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Service report #${b.id}</title><style>body{font-family:Arial,sans-serif;max-width:640px;margin:24px auto;padding:0 16px;color:#222}h1{color:#17452f;margin:0 0 4px}.t{color:#555;font-size:14px}table{width:100%;border-collapse:collapse;margin:16px 0}td{padding:8px;border-bottom:1px solid #ddd;vertical-align:top}button{padding:10px 16px;margin-top:12px}@media print{button{display:none}}</style><h1>${esc(S.business_name)}</h1><div class="t">${esc(S.tagline)} · ${esc(S.service_area)} · WhatsApp: ${esc(S.whatsapp)} · Calls: ${esc(S.phone)} · Email: ${esc(S.email)}</div><h2>Service report</h2><table>${row('Customer', b.cname)}${row('Booking', '#' + b.id + ' · ' + b.plan)}${row('Address', b.address || '-')}${row('Date cleaned', day)}${row('Panels cleaned', String(r.panels_cleaned))}${r.notes ? row('Notes', r.notes) : ''}</table><button onclick="print()">Print / Save as PDF</button>` };
 });
+// Homepage pictures for the residential and commercial cards. Uploaded by the admin; nothing is shown until a photo is uploaded.
+const SITE_PHOTO_SLOTS = ['residential', 'commercial'];
+const DEFAULT_PHOTO_CAPTION = 'Illustrative photo, not a KlearWatt customer job.';
+function slotOf(c) { const slot = c.m[1]; if (!SITE_PHOTO_SLOTS.includes(slot)) throw new HttpError(404, 'Picture not found'); return slot; }
+function parseImageDataUrl(value, maxBytes = 1800000) {
+  const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+=*)$/.exec(String(value || ''));
+  if (!match) throw new HttpError(400, 'Choose a JPG, PNG or WebP image.');
+  const data = Buffer.from(match[2], 'base64');
+  if (!data.length || data.length > maxBytes) throw new HttpError(413, 'Photo is too large. Choose a smaller image.');
+  const valid = match[1] === 'image/jpeg'
+    ? data[0] === 0xff && data[1] === 0xd8 && data[data.length - 2] === 0xff && data[data.length - 1] === 0xd9
+    : match[1] === 'image/png'
+      ? data.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+      : data.length >= 12 && data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP';
+  if (!valid) throw new HttpError(400, 'The selected file is not a valid image.');
+  return { mime: match[1], data };
+}
+route('GET', '/api/site-photos', null, () => { const out = {}; for (const p of db.prepare('SELECT slot,caption,updated_at FROM site_photos').all()) out[p.slot] = { caption: p.caption, updated_at: p.updated_at }; return out; });
+route('GET', '/api/site-photos/:slot/image', null, c => {
+  const p = db.prepare('SELECT mime,data FROM site_photos WHERE slot=?').get(slotOf(c));
+  if (!p) throw new HttpError(404, 'Picture not found');
+  return { image: { mime: p.mime, data: p.data, cache: 'public, max-age=300' } };
+});
+route('PUT', '/api/admin/site-photos/:slot', 'admin', c => {
+  const slot = slotOf(c);
+  const existing = db.prepare('SELECT 1 FROM site_photos WHERE slot=?').get(slot);
+  const caption = 'caption' in c.data ? str(c.data.caption, 120) : null;
+  if (c.data.data) {
+    const img = parseImageDataUrl(c.data.data, 5000000);
+    db.prepare('INSERT INTO site_photos(slot,mime,data,caption,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(slot) DO UPDATE SET mime=excluded.mime,data=excluded.data,caption=excluded.caption,updated_at=excluded.updated_at').run(slot, img.mime, img.data, caption === null ? DEFAULT_PHOTO_CAPTION : caption, now());
+  } else if (existing && caption !== null) {
+    db.prepare('UPDATE site_photos SET caption=?,updated_at=? WHERE slot=?').run(caption, now(), slot);
+  } else throw new HttpError(400, 'Choose a photo first.');
+  return { ok: true };
+});
+route('POST', '/api/admin/site-photos/:slot/remove', 'admin', c => { db.prepare('DELETE FROM site_photos WHERE slot=?').run(slotOf(c)); return { ok: true }; });
 route('GET', '/api/admin/customers', 'admin', () => db.prepare(`SELECT u.id,u.name,u.email,u.phone,u.created_at,
   (SELECT COUNT(*) FROM bookings b WHERE b.user_id=u.id) bookings,
   (SELECT COUNT(*) FROM bookings b WHERE b.user_id=u.id AND b.status IN ('requested','confirmed')) open_jobs,
@@ -525,7 +562,7 @@ route('POST', '/api/admin/payments/manual', 'admin', c => { // cash / bank trans
 
 // ---------- server ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'application/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ico': 'image/x-icon' };
-const readBody = req => new Promise((ok, no) => { const ch = []; let n = 0; req.on('data', d => { n += d.length; if (n > 2.5e6) { no(new HttpError(413, 'Too large')); req.destroy(); } else ch.push(d); }); req.on('end', () => ok(Buffer.concat(ch))); req.on('error', no); });
+const readBody = req => new Promise((ok, no) => { const ch = []; let n = 0; req.on('data', d => { n += d.length; if (n > (req.url.startsWith('/api/admin/site-photos/') ? 7e6 : 2.5e6)) { no(new HttpError(413, 'Too large')); req.destroy(); } else ch.push(d); }); req.on('end', () => ok(Buffer.concat(ch))); req.on('error', no); });
 const server = http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('X-Frame-Options', 'DENY'); res.setHeader('Referrer-Policy', 'same-origin');
   try {
@@ -545,7 +582,7 @@ const server = http.createServer(async (req, res) => {
       const hdr = {};
       const out = await r.fn({ req, u, m: url.pathname.match(r.re), q: url.searchParams, data, raw, hdr });
       if (out && out.html) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(out.html); }
-      if (out && out.image) { res.writeHead(200, { 'Content-Type': out.image.mime, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }); return res.end(out.image.data); }
+      if (out && out.image) { res.writeHead(200, { 'Content-Type': out.image.mime, 'Cache-Control': out.image.cache || 'private, no-store', 'X-Content-Type-Options': 'nosniff' }); return res.end(out.image.data); }
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...hdr }); return res.end(JSON.stringify(out || {}));
     }
     if (req.method === 'GET' && url.pathname === '/robots.txt') { res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('User-agent: *\nDisallow: /api/\nAllow: /\n\nSitemap: ' + APP_URL + '/sitemap.xml\n'); }
