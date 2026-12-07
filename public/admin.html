@@ -28,6 +28,9 @@
  <button class="btn dark" id="repSave" type="button">Save service report</button></div>
  <h2>Website pictures</h2><p class="muted small">Choose the pictures for the Residential and Commercial cards on your homepage. Until you upload a picture, the card is shown without one. If the photo is not from your own job, keep the caption that says so.</p>
  <div class="box"><div class="grid" id="sitePics"></div><div id="sitePicMsg" class="msg hidden" role="status"></div></div>
+ <h2>Backup</h2><p class="muted small">Download a full copy of your website data: customers, bookings, payments, receipts and photos. The file contains private customer details, so keep it safe and never share it.</p>
+ <div class="box"><p id="bkLast" class="muted small"></p><div class="field"><label for="bkPass">Your admin password</label><input id="bkPass" type="password" autocomplete="current-password"></div>
+ <button class="btn dark" id="bkGo" type="button">Download backup</button><div id="bkMsg" class="msg hidden" role="status"></div></div>
  <h2>Customers</h2><p class="muted small">Everyone who has created an account, with their bookings and payments. Use the search box to find a customer by name, phone or email.</p>
  <div class="box"><div class="field"><label for="custSearch">Search customers</label><input id="custSearch" type="search" placeholder="Name, phone or email"></div><div class="tw" id="custTable"></div></div>
  <h2>Business settings</h2><p class="muted small">These details appear on customer receipts. The receipt footer is optional.</p>
@@ -55,6 +58,7 @@ async function load(){
  await loadSettings();
  await loadCustomers();
  await loadSitePics();
+ await loadBackupInfo();
  $('txs').innerHTML=tx.length?`<table><tr><th>Date</th><th>Customer</th><th>Service</th><th>Amount</th><th>Method</th><th>Status</th><th>Reference</th><th>Receipt</th><th></th></tr>${tx.map(p=>`<tr><td>${when(p.paid_at||p.created_at)}</td><td>${esc(p.customer||'')}</td><td>${esc(p.plan||'')}</td><td>${naira(p.amount_kobo)}</td><td>${esc(p.method.replace('_',' '))}</td><td>${pill(p.status)}${p.note?`<br><span class="muted small">${esc(p.note)}</span>`:''}</td><td class="small">${esc(p.reference)}</td><td>${p.status==='success'?`<a href="/api/payments/${p.id}/receipt" target="_blank" rel="noopener"><u>${esc(p.receipt_no)}</u></a>`:''}</td><td>${p.method==='paystack'&&['pending','flagged','failed','cancelled'].includes(p.status)?`<button class="btn sm" data-ver="${esc(p.reference)}">Re-check</button>`:''}</td></tr>`).join('')}</table>`:'<span class="muted">No transactions yet.</span>';
 }
 const run=async f=>{try{await f();show('flash','Saved.','ok');await load();}catch(e){show('flash',e.message,'err');}};
@@ -112,6 +116,15 @@ document.addEventListener('click',async e=>{const d=e.target.dataset;if(!d||(!d.
    await api('/api/admin/site-photos/'+k,'PUT',body);show('sitePicMsg','Saved. Open your homepage to see it.','ok');}
   await loadSitePics();
  }catch(err){show('sitePicMsg',err.message,'err');await loadSitePics();}});
+async function loadBackupInfo(){try{const r=await api('/api/admin/backup-status');$('bkLast').textContent=r.last_backup_at?'Last backup downloaded: '+when(r.last_backup_at):'No backup has been downloaded yet.';}catch(e){}}
+$('bkGo').onclick=async()=>{const btn=$('bkGo');show('bkMsg','','');if(!$('bkPass').value){show('bkMsg','Enter your admin password first.','err');return;}
+ btn.disabled=true;btn.textContent='Preparing backup…';
+ try{const r=await fetch('/api/admin/backup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('bkPass').value})});
+  if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(j.error||'The backup could not be created.');}
+  const name=((r.headers.get('content-disposition')||'').match(/filename="([^"]+)"/)||[])[1]||'klearwatt-backup.db';
+  const url=URL.createObjectURL(await r.blob());const link=document.createElement('a');link.href=url;link.download=name;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);
+  $('bkPass').value='';show('bkMsg','Backup downloaded. Keep the file private.','ok');await loadBackupInfo();
+ }catch(err){show('bkMsg',err.message,'err');}finally{btn.disabled=false;btn.textContent='Download backup';}};
 let custRows=[];
 function drawCustomers(){const q=$('custSearch').value.trim().toLowerCase();const rows=custRows.filter(c=>!q||[c.name,c.phone,c.email].join(' ').toLowerCase().includes(q));
  $('custTable').innerHTML=rows.length?`<table><tr><th>Customer</th><th>Contact</th><th>Bookings</th><th>Open jobs</th><th>Completed</th><th>Paid (₦)</th><th>Last booking</th></tr>${rows.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.phone||'')}<br><span class="muted small">${esc(c.email)}</span></td><td>${c.bookings}</td><td>${c.open_jobs}</td><td>${c.completed_jobs}</td><td>${naira(c.paid_kobo)}</td><td>${c.last_booking?when(c.last_booking):'-'}</td></tr>`).join('')}</table>`:'<span class="muted">No customers found.</span>';}
